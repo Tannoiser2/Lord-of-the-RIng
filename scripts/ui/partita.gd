@@ -77,7 +77,7 @@ func _ready() -> void:
 	_costruisci()
 	m = Motore.new()
 	m.vista = self
-	m.prepara(int(cfg.get("seme", 1 + randi() % 2000000000)))
+	m.prepara(int(cfg.get("seme", 1 + randi() % 2000000000)), cfg.get("opz", {}))
 	cfg["seme"] = m.seme
 	m.copione = cfg.get("mosse", [])
 	codice_rete = cfg.get("codice_rete", "")
@@ -252,7 +252,18 @@ static func foto_di(mm: Motore) -> Dictionary:
 	var mz := {}
 	for k in mm.mazzi:
 		mz[k] = mm.mazzi[k].size()
-	return {"reg": mm.reg.duplicate(true), "comp": mm.comp.duplicate(true), "pol": mm.pol.duplicate(), "attiva": mm.attiva.duplicate(), "anelli": mm.anelli.duplicate(),
+	var rg: Dictionary = mm.reg.duplicate(true)
+	if mm.opz["wome"]:
+		for f in mm.guerrieri.faz:
+			var l := "pl" if f in Guerrieri.PL else "om"
+			for r in mm.guerrieri.faz[f]["reg"]:
+				if not rg[r][l].has("faz"):
+					rg[r][l]["faz"] = {}
+				rg[r][l]["faz"][f] = mm.guerrieri.faz[f]["reg"][r]
+		if mm.guerrieri.dove_morti() != "":
+			rg[mm.guerrieri.dove_morti()]["pl"]["pers"].append_array(mm.guerrieri.faz["morti"]["pers"])
+	return {"lome": mm.opz["lome"], "anelli_n": mm.anelli_n.duplicate(), "guida_c": "gandalf_narya" if mm.narya and mm.comp["guida"] == "gandalf" else mm.comp["guida"],
+		"balrog": mm.balrog_attivo, "su_carta": mm.guerrieri.su_carta.duplicate(), "reg": rg, "comp": mm.comp.duplicate(true), "pol": mm.pol.duplicate(), "attiva": mm.attiva.duplicate(), "anelli": mm.anelli.duplicate(),
 		"caccia": mm.caccia.duplicate(), "mazzi": mz, "pv_om": mm.punti("om"), "pv_pl": mm.punti("pl"), "tavolo": mm.tavolo.duplicate(true), "dadi": mm.dadi.duplicate(true),
 		"turno": mm.turno, "fase": mm.fase, "di_turno": mm.di_turno, "mani": {"pl": mm.mano["pl"].size(), "om": mm.mano["om"].size()}}
 
@@ -287,7 +298,7 @@ func _aggiorna_testa() -> void:
 	var c: Dictionary = foto["comp"]
 	for x in [["pv_om", "%d/10" % foto["pv_om"], "Punti Vittoria dell'Ombra: con 10 vince a fine turno"], ["pv_pl", "%d/4" % foto["pv_pl"], "Punti Vittoria dei Popoli Liberi: con 4 vincono a fine turno"],
 			["corruzione", "%d/12" % c["corr"], "Corruzione dei Portatori dell'Anello: con 12 vince l'Ombra"],
-			["rivelata" if c["riv"] else "nascosta", ("Mordor %d/5" % c["mordor"]) if c["mordor"] >= 0 else str(c["passi"]), ("La Compagnia è a Mordor, passo %d di 5" % c["mordor"]) if c["mordor"] >= 0 else "Passi della Compagnia da %s (%s)" % [Dati.nome(c["reg"]), "rivelata" if c["riv"] else "nascosta"]]]:
+			["rivelata" if c["riv"] else "nascosta", ("Mordor %d/5" % c["mordor"]) if c["mordor"] >= 0 else str(c["passi"]), ("La Compagnia è a Mordor, passo %d di 5" % c["mordor"]) if c["mordor"] >= 0 else "Passi della Compagnia da %s (%s)" % ["mare aperto" if c.get("mare", false) else Dati.nome(c["reg"]), "rivelata" if c["riv"] else "nascosta"]]]:
 		var r = UI.riga(3)
 		r.tooltip_text = x[2]
 		r.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -312,14 +323,14 @@ func _aggiorna_dadi(caso := false) -> void:
 		for d in dd:
 			var x: String = d
 			if caso:
-				x = (Dati.DADO_PL if l == "pl" else Dati.DADO_OM)[randi() % 6]
+				x = (Dati.DADO_PL if l == "pl" else Dati.DADO_OM)[randi() % 6] if not ":" in x else x.get_slice(":", 0) + ":" + Dati.DADI_SPECIALI[x.get_slice(":", 0)][randi() % 6]
 			var t := TextureButton.new()
 			t.texture_normal = UI.dado(l, x)
 			t.ignore_texture_size = true
 			t.stretch_mode = TextureButton.STRETCH_SCALE
 			t.custom_minimum_size = Vector2(lt, lt)
 			t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			t.tooltip_text = Dati.NOMI_DADO[x] + ("\nClic: mostra solo le azioni di questo dado" if richiesta.get("ctx", "") == "dado" and l == lato_req else "")
+			t.tooltip_text = Dati.nome_dado(x) + (" con la stella" if x.ends_with("x") else "") + ("\nClic: mostra solo le azioni di questo dado" if richiesta.get("ctx", "") == "dado" and l == lato_req else "")
 			if filtro != "" and l == lato_req and x != filtro:
 				t.modulate = Color(1, 1, 1, 0.4)
 			t.pressed.connect(func():
@@ -380,6 +391,13 @@ func _aggiorna_mano() -> void:
 	for x in tav:
 		var t := _carta_bottone(x[1], wt, hc * 0.62)
 		t.tooltip_text = "Sul tavolo (%s)" % ["Popoli Liberi", "Ombra"][int(x[0] == "om")]
+		if foto["su_carta"].get(x[1], 0) > 0:
+			var ln = UI.testo("x%d" % foto["su_carta"][x[1]], 26, UI.CREMA, true)
+			ln.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+			ln.add_theme_constant_override("outline_size", 8)
+			ln.position = Vector2(wt * 0.5, hc * 0.38)
+			ln.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			t.add_child(ln)
 		b_tavolo.add_child(t)
 
 
@@ -494,7 +512,7 @@ func _prepara_carte() -> void:
 	sei_carte = {}
 	var ctx: String = richiesta["ctx"]
 	if ctx == "dado":
-		for d in ["p", "e", "r", "v", "re", "w"]:
+		for d in _dadi_ordine():
 			if d in m.dadi[lato_req]:
 				for a in m.azioni_dado(lato_req, d):
 					if a["k"] == "carta":
@@ -506,6 +524,15 @@ func _prepara_carte() -> void:
 			var o: Dictionary = richiesta["opz"][i]
 			if o.has("carta") and o["carta"] in m.mano[lato_req]:
 				sei_carte[o["carta"]] = i
+
+
+## I tipi di dado, prima quelli speciali (si usano solo per certe cose), poi i normali dal meno al più prezioso.
+func _dadi_ordine() -> Array:
+	var out := []
+	for x in m.dadi[lato_req]:
+		if ":" in x and not x in out:
+			out.append(x)
+	return out + ["p", "e", "r", "v", "re", "w"]
 
 
 func _passa(lato: String) -> void:
@@ -599,7 +626,7 @@ func consiglio() -> String:
 	if richiesta["ctx"] == "dado":
 		var o: Dictionary = richiesta["opz"][i]
 		if o["k"] != "dado":
-			return {"anello": "usa un Anello Elfico per ottenere %s." % Dati.NOMI_DADO.get(ia.piano.get("anello", "p"), ""), "passa": "passa."}[o["k"]]
+			return {"anello": "usa un Anello Elfico per ottenere %s." % Dati.NOMI_DADO.get(ia.piano.get("anello", "p"), ""), "passa": "passa.", "vilya": "usa l'Anello Vilya per tenere il prossimo dado.", "congeda": ""}[o["k"]]
 		var a: Dictionary = ia.piano.get("a", {})
 		var t: String = a.get("t", "")
 		var via: Dictionary = ia.piano.get("via", {})
@@ -611,7 +638,7 @@ func consiglio() -> String:
 					t += " (%s)" % (x[2] % [Dati.nome(r), Dati.nome(via[x[1]][0])])
 				elif r != "":
 					t += " (%s)" % (x[2] % Dati.nome(r))
-		return "%s, con il dado %s." % [t, Dati.NOMI_DADO[o["dado"]]]
+		return "%s, con il dado %s." % [t, Dati.nome_dado(o["dado"])]
 	return richiesta["opz"][i]["t"] + "."
 
 
@@ -641,12 +668,15 @@ func _bottone_opz(o: Dictionary, i: int, fitto := false) -> Button:
 	return b
 
 
+var pagina_az := 0
+
+
 ## Tutte le azioni dei propri dadi in un solo elenco; accanto, il dado che verrà usato.
 func _menu_azioni() -> void:
 	var gruppi := {}
 	var ordine := []
 	var solo_mov := {}
-	for d in ["p", "e", "r", "v", "re", "w"]:
+	for d in _dadi_ordine():
 		if not d in m.dadi[lato_req] or (filtro != "" and d != filtro):
 			continue
 		for a in m.azioni_dado(lato_req, d):
@@ -666,7 +696,15 @@ func _menu_azioni() -> void:
 	var dip := HFlowContainer.new()
 	dip.add_theme_constant_override("h_separation", 5)
 	var n := 0
-	var piccoli: bool = ordine.size() > 11
+	var lunghe := ordine.filter(func(k): return not gruppi[k]["a"]["k"] in ["diplomazia", "abilita"])
+	var piccoli: bool = lunghe.size() > 11
+	# se le azioni sono tante si dividono in due pagine, così il pannello non trabocca mai
+	var per: int = maxi(6, int((size.y - 690.0) / 46.0))
+	var pagine := ceili(lunghe.size() / float(per))
+	pagina_az = pagina_az % maxi(1, pagine)
+	if pagine > 1:
+		var via := lunghe.slice(0, pagina_az * per) + lunghe.slice((pagina_az + 1) * per)
+		ordine = ordine.filter(func(k): return not k in via)
 	for k in ordine:
 		var a: Dictionary = gruppi[k]["a"]
 		var d: String = gruppi[k]["d"]
@@ -674,7 +712,7 @@ func _menu_azioni() -> void:
 			var b = UI.bottone("", 18, lato_req)
 			b.icon = UI.segno("naz_" + a["naz"])
 			b.add_theme_constant_override("icon_max_width", 36)
-			b.tooltip_text = "%s\n(usa il dado %s)" % [k, Dati.NOMI_DADO[d]]
+			b.tooltip_text = "%s\n(usa il dado %s)" % [k, Dati.nome_dado(d)]
 			b.pressed.connect(_avvia_azione.bind(d, a))
 			dip.add_child(b)
 			continue
@@ -684,19 +722,35 @@ func _menu_azioni() -> void:
 		b.custom_minimum_size = Vector2(350, 34 if piccoli else 40)
 		b.icon = UI.dado(lato_req, d)
 		b.add_theme_constant_override("icon_max_width", 26 if piccoli else 30)
-		b.tooltip_text = "Usa il dado %s" % Dati.NOMI_DADO[d]
+		b.tooltip_text = "Usa il dado %s" % Dati.nome_dado(d)
 		b.pressed.connect(_avvia_azione.bind(d, a))
 		b_dec.add_child(b)
 		n += 1
+	if pagine > 1:
+		var bp := UI.bottone("Altre azioni (%d di %d)" % [pagina_az + 1, pagine], 19, "neutro")
+		bp.pressed.connect(func():
+			pagina_az += 1
+			_mostra_decisione())
+		b_dec.add_child(bp)
 	if dip.get_child_count() > 0:
 		b_dec.add_child(UI.testo("Diplomazia: avanza una Nazione", 19, UI.SEPPIA, true))
 		b_dec.add_child(dip)
-	var h = UI.riga(6)
+	var h := HFlowContainer.new()
+	h.add_theme_constant_override("h_separation", 6)
+	h.add_theme_constant_override("v_separation", 5)
 	b_dec.add_child(h)
 	for i in richiesta["opz"].size():
 		var o: Dictionary = richiesta["opz"][i]
-		if o["k"] in ["anello", "passa"]:
-			var b = UI.bottone("Anello Elfico" if o["k"] == "anello" else "Passa", 19, "neutro")
+		if o["k"] in ["anello", "passa", "vilya", "congeda"]:
+			var b = UI.bottone({"anello": "Anello Elfico", "passa": "Passa", "vilya": "Vilya: annulla" if m.vilya_ora else "Vilya", "congeda": "Lascia i Morti"}[o["k"]], 19, "neutro")
+			if o["k"] == "vilya":
+				b.icon = UI.segno("anello_0")
+				b.add_theme_constant_override("icon_max_width", 26)
+				b.tooltip_text = "Il prossimo dado usato (non una Volontà dell'Ovest) resta disponibile: l'Anello Vilya passa all'Ombra"
+				if m.vilya_ora:
+					UI.tingi(b, UI.ORO_SCURO, UI.VERDE_SCURO)
+			if o["k"] == "congeda":
+				b.tooltip_text = o["t"]
 			if o["k"] == "anello":
 				b.icon = UI.segno("anello_0" if lato_req == "pl" else "anello_om_0")
 				b.add_theme_constant_override("icon_max_width", 26)
@@ -727,8 +781,12 @@ func _scelta_truppe() -> void:
 	var vv: Array = q["voci"]
 	var n := []
 	var tot0 := 0
+	var resto_u: int = q.get("max_u", 99)
 	for v in vv:
 		var k: int = v[1]
+		if v[0].begins_with("u:"):
+			k = mini(k, resto_u)
+			resto_u -= k
 		if q["max"] < 99 or q["ctx"] == "chi_separa":
 			k = 0
 		n.append(k)
@@ -747,6 +805,8 @@ func _scelta_truppe() -> void:
 		if q.get("unita", false) and Forza.unita(f) == 0:
 			v = false
 		if q.get("capo", false) and not m.ha_capo(f):
+			v = false
+		if Forza.unita(f) > int(q.get("max_u", 99)):
 			v = false
 		ok.disabled = not v
 		for i in vv.size():
@@ -798,6 +858,12 @@ func _scelta_truppe() -> void:
 	tutti.pressed.connect(func():
 		for i in vv.size():
 			n[i] = mini(vv[i][1], int(q["max"]))
+		if q.has("max_u"):
+			var ru: int = q["max_u"]
+			for i in vv.size():
+				if vv[i][0].begins_with("u:"):
+					n[i] = mini(n[i], ru)
+					ru -= n[i]
 		verifica.call())
 	h.add_child(tutti)
 	if q.get("annulla", false):
@@ -844,7 +910,7 @@ func clic_regione(r: String, p := Vector2.ZERO) -> void:
 func _menu_armata(r: String, _p: Vector2) -> void:
 	var o := []
 	var visti := {}
-	for d in ["p", "e", "r", "v", "re", "w"]:
+	for d in _dadi_ordine():
 		if not d in m.dadi[lato_req] or (filtro != "" and d != filtro):
 			continue
 		for a in m.azioni_dado(lato_req, d):
@@ -922,8 +988,15 @@ func passa_regione(r: String) -> void:
 		if not Forza.vuota(x[l]):
 			var p = UI.lungo(Forza.descrivi(x[l]), 330, 18, UI.VERDE_SCURO if l == "pl" else UI.ROSSO_SCURO, true)
 			v.add_child(p)
+		if x[l].has("faz"):
+			var fs := []
+			for z in x[l]["faz"]:
+				fs.append("%d %s" % [x[l]["faz"][z], Guerrieri.UNO[z] if x[l]["faz"][z] == 1 else Guerrieri.TANTI[z]])
+			v.add_child(UI.lungo("Fazioni: " + ", ".join(fs), 330, 18, UI.VERDE_SCURO if l == "pl" else UI.ROSSO_SCURO, true))
+	if "balrog_moria" in x["om"]["pers"]:
+		v.add_child(UI.testo("Il Balrog è %s" % ("attivo (Livello 2)" if foto["balrog"] else "inattivo"), 17, UI.ROSSO_SCURO))
 	if foto["comp"]["mordor"] < 0:
-		if r == foto["comp"]["reg"]:
+		if r == foto["comp"]["reg"] and not foto["comp"].get("mare", false):
 			v.add_child(UI.lungo("La Compagnia (%d passi da qui, %s)" % [foto["comp"]["passi"], "rivelata" if foto["comp"]["riv"] else "nascosta"], 330, 18, UI.ORO_SCURO, true))
 		else:
 			v.add_child(UI.testo("Distanza dalla Compagnia: %d" % Dati.dist(foto["comp"]["reg"], r), 17, UI.SEPPIA))
@@ -1025,15 +1098,24 @@ func mostra(tipo: String, d: Dictionary) -> void:
 		"armata":
 			await _sposta(mappa2d.pezzi(d["g"]), [d["da"], d["a"]], d["g"], d["lato"])
 		"volo":
-			await _sposta(mappa2d.pezzi(d["g"]), [d["da"], d["a"]], d["g"], "om", 150.0)
+			var lv := "om"
+			if d["g"].has("faz") and d["g"]["faz"].keys()[0] in Guerrieri.PL:
+				lv = "pl"
+			await _sposta(mappa2d.pezzi(d["g"]), [d["da"], d["a"]], d["g"], lv, 150.0 if not d["g"].has("faz") or d["g"]["faz"].has("aquile_f") else 40.0)
+		"fazione":
+			scatta()
+			mappa.mostra_regione(d["reg"])
+			mappa.lampo(mappa.punto_regione(d["reg"]), UI.ORO, 0.9, 220.0)
+			annuncia("%s: %s" % [Dati.nome(d["reg"]), Guerrieri.NOMI[d["faz"]]], 0.9)
+			await attendi(0.5)
 		"personaggi":
 			var g := Forza.nuova()
 			g["pers"] = d["pers"].duplicate()
-			await _sposta(mappa2d.pezzi(g), [d["da"], d["a"]], g, "pl")
+			await _sposta(mappa2d.pezzi(g), [d["da"], d["a"]], g, Dati.pers(d["pers"][0])["lato"])
 		"personaggio":
 			scatta()
 			mappa.lampo(mappa.punto_regione(d["reg"]), UI.ORO, 1.0, 240.0)
-			await _mostra_grande(UI.carta(d["pers"]), 1.8)
+			await _mostra_grande(UI.carta("gandalf_narya" if d["pers"] == "gandalf" and m.narya else d["pers"]), 1.8)
 		"perdita":
 			scatta()
 			annuncia("%s è perduto" % Dati.pers(d["pers"])["nome"], 1.4)
@@ -1088,10 +1170,14 @@ func _sposta(pz: Array, rr: Array, g: Dictionary, lato: String, alto := 40.0) ->
 	# le pedine lasciano la regione di partenza, volano, poi compaiono in quella d'arrivo
 	scatta(false)
 	Forza.togli(foto["reg"][rr[-1]][lato], g)
+	if g.has("faz"):
+		for z in g["faz"]:
+			var fd: Dictionary = foto["reg"][rr[-1]][lato].get("faz", {})
+			fd[z] = maxi(0, fd.get(z, 0) - g["faz"][z])
 	_pulisci(foto["reg"][rr[-1]][lato])
 	mappa.mostra_regione(rr[-1])
 	mappa.ridisegna()
-	var n := maxi(1, Dati.dist(rr[0], rr[-1]))
+	var n := clampi(Dati.dist(rr[0], rr[-1]), 1, 9)
 	await mappa.vola(pz, rr.map(func(r): return mappa.punto_regione(r)), clampf(0.55 + 0.12 * n, 0.5, 1.5) * ritmo, {"alto": alto, "g": g})
 	if not chiusa:
 		scatta(false)
@@ -1113,7 +1199,7 @@ func _muovi_compagnia(d: Dictionary) -> void:
 	scatta()
 	if d["riv"]:
 		annuncia("La Compagnia è rivelata!", 1.2)
-		mappa.lampo(mappa.punto_regione(m.comp["reg"]), Color(1, 0.2, 0.05), 1.0, 260.0)
+		mappa.lampo(mappa.punto_regione("mare" if m.comp["mare"] else m.comp["reg"]), Color(1, 0.2, 0.05), 1.0, 260.0)
 		await attendi(0.7)
 
 
@@ -1434,11 +1520,11 @@ func _replay() -> void:
 	_ferma_replay = false
 	var ev := []
 	var mm := Motore.new()
-	mm.prepara(m.seme)
+	mm.prepara(m.seme, m.opz)
 	mm.copione = m.mosse.duplicate()
 	mm.controllori = {"pl": IA.new(), "om": IA.new()}
 	mm.osserva = func(tipo: String, d: Dictionary):
-		if tipo in ["armata", "volo", "personaggi", "compagnia", "conquista", "recluta", "colpo", "turno", "mordor", "corruzione", "personaggio", "fine", "battaglia"]:
+		if tipo in ["armata", "volo", "personaggi", "compagnia", "conquista", "recluta", "fazione", "colpo", "turno", "mordor", "corruzione", "personaggio", "fine", "battaglia"]:
 			var fo := foto_di(mm)
 			if not mm.batt.is_empty() and not Forza.vuota(mm.batt["fa"]):
 				Forza.unisci(fo["reg"][mm.batt["da"]][mm.batt["att"]], mm.batt["fa"])
@@ -1469,7 +1555,7 @@ func _replay() -> void:
 					mappa.vola([["compagnia", 1, Color(0.95, 0.78, 0.2)]], d["via"].map(func(r): return mappa.punto_regione(r)), dur, {"alto": 10.0, "comp": true, "g": Forza.nuova()})
 			"conquista":
 				mappa.lampo(mappa.punto_regione(d["reg"]), Color(1, 0.8, 0.2), 0.9, 260.0)
-			"recluta", "personaggio":
+			"recluta", "personaggio", "fazione":
 				mappa.lampo(mappa.punto_regione(d["reg"]), UI.ORO, 0.5, 120.0)
 			"colpo", "battaglia":
 				var r: String = d.get("reg", e[3])

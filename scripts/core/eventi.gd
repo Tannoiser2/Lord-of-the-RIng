@@ -25,7 +25,7 @@ func _re() -> String:
 
 
 func _re_con_armata() -> bool:
-	return _re() != "" and m.ha_armata(m.dove(_re()), "pl")
+	return _re() != "" and not _re() in m.guerrieri.faz["morti"]["pers"] and m.ha_armata(m.dove(_re()), "pl")
 
 
 func _guerra_ombra() -> bool:
@@ -94,11 +94,11 @@ func puo(lato: String, c: String) -> bool:
 		"ferita_morgul", "richiamo_anello", "rottura":
 			return m.comp["riv"]
 		"occhio_palpebre":
-			return m.dadi["om"].size() > 1
+			return m.dadi["om"].filter(func(x): return not ":" in x).size() > 1
 		"incantesimi":
 			return not _bersagli_incantesimi().is_empty()
 		"grond":
-			return m.in_gioco("re_stregone") and _assedi(func(r): return "re_stregone" in m.reg[r]["om"]["pers"])
+			return m.stregone() != "" and _assedi(func(r): return Dati.c_e_stregone(m.reg[r]["om"]["pers"]))
 		"uruk_hai":
 			return m.sar_ok() and _assedi(func(r): return m.reg[r]["om"]["u"].has("isengard"))
 		"palantir", "vermilinguo", "nuovo_potere":
@@ -106,7 +106,7 @@ func puo(lato: String, c: String) -> bool:
 		"spettri_giro":
 			return m.nazgul_mappa() > 0
 		"capitano_nero", "ritorno_stregone":
-			return m.in_gioco("re_stregone")
+			return m.stregone() != ""
 		"ritorno_valinor":
 			return m.reg.keys().any(func(r): return Dati.reg(r)["naz"] == "elfi" and Dati.reg(r)["ins"] == "roccaforte" and m.reg[r]["ctrl"] == "om")
 		"follia_denethor":
@@ -131,7 +131,7 @@ func puo(lato: String, c: String) -> bool:
 			return m.in_gioco("aragorn") and m.recl_carta("minas_morgul", "om")
 		"orda_est":
 			return m.in_guerra("sudest") and not _reg_est().is_empty()
-	return true
+	return m.signori.puo(c) and m.guerrieri.puo(c)
 
 
 # ---------- bersagli ----------
@@ -163,7 +163,7 @@ func _nz_vicini(r: String) -> int:
 	var b := 0
 	for v in _vicini_o_stessa(r):
 		if m.ha_armata(v, "om"):
-			b = maxi(b, m.reg[v]["om"]["nz"] + int("re_stregone" in m.reg[v]["om"]["pers"]))
+			b = maxi(b, m.reg[v]["om"]["nz"] + int(Dati.c_e_stregone(m.reg[v]["om"]["pers"])))
 	return b
 
 
@@ -304,6 +304,8 @@ func _colpisci(lato_vittima: String, r: String, n: int, attacco: bool, solo_naz 
 		await b.perdite(lato_vittima, n, fz)
 	if Forza.unita(fz) == 0 and attacco:
 		m.distruggi_capi(fz, lato_vittima)
+		if lato_vittima == "om" and m.opz["wome"]:
+			m.guerrieri.armata_distrutta(r)
 	await m.sistema(r)
 
 
@@ -445,7 +447,7 @@ func gioca(lato: String, c: String) -> void:
 				m.elimina_pers("saruman")
 			var rb := m.dove("bianco")
 			if rb == "fangorn" or (rb != "" and Dati.reg(rb)["naz"] == "rohan"):
-				var cc = m.mano["pl"].filter(func(x): return Dati.carta(x)["dado"] == "p" and puo("pl", x))
+				var cc = m.mano["pl"].filter(func(x): return Dati.tipo_ev(x) == "p" and puo("pl", x))
 				if not cc.is_empty():
 					var o := [{"t": "Nessuna"}]
 					for x in cc:
@@ -648,13 +650,13 @@ func gioca(lato: String, c: String) -> void:
 		"ricerca_nazgul", "nazgul_colpiscono":
 			await m.muovi_nazgul(false)
 			var r: String = m.comp["reg"]
-			if m.reg[r]["om"]["nz"] > 0 or "re_stregone" in m.reg[r]["om"]["pers"]:
+			if m.reg[r]["om"]["nz"] > 0 or Dati.c_e_stregone(m.reg[r]["om"]["pers"]):
 				if c == "ricerca_nazgul":
 					await m.rivela()
 				else:
 					var o := [{"t": "Tira per la Caccia"}]
 					for x in m.tavolo["pl"]:
-						if Dati.carta(x)["dado"] == "p":
+						if Dati.tipo_ev(x) == "p":
 							o.append({"t": "Scarta «%s»" % Dati.carta(x)["nome"], "carta": x})
 					var i := 0
 					if o.size() > 1:
@@ -666,18 +668,18 @@ func gioca(lato: String, c: String) -> void:
 		"tempo_crudele":
 			var r := await m.scegli_regione("om", "tempo", "Tempo crudele", "Dove spingi la Compagnia?", Dati.vicini(m.comp["reg"]).duplicate())
 			var da: String = m.comp["reg"]
-			m.comp["reg"] = r
+			m._luogo(r)
 			m.nota("Il tempo crudele spinge la Compagnia a %s." % Dati.nome(r), "om")
 			await m.mostra("compagnia", {"via": [da, r], "riv": m.comp["riv"]})
 		"occhio_palpebre":
 			for k in 3:
 				# il dado usato per giocare la carta resta fuori
-				if m.dadi["om"].size() <= 1:
+				if m.dadi["om"].filter(func(x): return not ":" in x).size() <= 1:
 					break
 				var o := [{"t": "Basta così"}]
 				var dd := []
 				for x in m.dadi["om"]:
-					if not x in dd:
+					if not x in dd and not ":" in x:
 						dd.append(x)
 						o.append({"t": Dati.NOMI_DADO[x], "dado": x})
 				var i := await m.chiedi("om", {"ctx": "occhio", "titolo": "L'Occhio senza palpebre", "testo": "Quale dado diventa un Occhio? (%d di 3)" % (k + 1), "opz": o})
@@ -689,14 +691,14 @@ func gioca(lato: String, c: String) -> void:
 			var r := await m.scegli_regione("om", "bersaglio_om", "Incantesimi terribili", "Quale Armata colpisci?", _bersagli_incantesimi())
 			await _colpisci("pl", r, await _tira("om", mini(5, _nz_vicini(r)), 5, "Incantesimi terribili"), false)
 		"grond", "uruk_hai":
-			var ok := func(x): return x["tipo"] == "assedio" and (("re_stregone" in m.reg[x["da"]]["om"]["pers"]) if c == "grond" else m.reg[x["da"]]["om"]["u"].has("isengard"))
+			var ok := func(x): return x["tipo"] == "assedio" and ((Dati.c_e_stregone(m.reg[x["da"]]["om"]["pers"])) if c == "grond" else m.reg[x["da"]]["om"]["u"].has("isengard"))
 			await m.attacca_scelta("om", false, Callable(), {"forzati": 3, "primo_no_carte": true}, ok)
 		"spettri_giro":
 			await m.muovi_nazgul(false)
-			var con_nz := func(r): return m.reg[r]["om"]["nz"] > 0 or "re_stregone" in m.reg[r]["om"]["pers"]
+			var con_nz := func(r): return m.reg[r]["om"]["nz"] > 0 or Dati.c_e_stregone(m.reg[r]["om"]["pers"])
 			await _muovi_o_attacca(con_nz, 2)
 		"capitano_nero":
-			var r := m.dove("re_stregone")
+			var r := m.dove(m.stregone())
 			var i := 1
 			if m.nz_riserva > 0:
 				i = await m.chiedi("om", {"ctx": "capitano", "titolo": "Il Capitano Nero comanda", "testo": "Che cosa ordina?", "opz": [{"t": "Recluta due Nazgûl a " + Dati.nome(r)}, {"t": "Muovi i Nazgûl"}]})
@@ -704,7 +706,7 @@ func gioca(lato: String, c: String) -> void:
 				await m.recluta_nz(r, 2)
 			else:
 				await m.muovi_nazgul(false)
-			await _muovi_o_attacca(func(x): return "re_stregone" in m.reg[x]["om"]["pers"], 1)
+			await _muovi_o_attacca(func(x): return Dati.c_e_stregone(m.reg[x]["om"]["pers"]), 1)
 		# ----- Ombra, Strategia
 		"ritorno_valinor":
 			for r in ["grey_havens", "lorien", "rivendell", "woodland_realm"]:
@@ -785,9 +787,9 @@ func gioca(lato: String, c: String) -> void:
 			await m.arriva(a, "om")
 			await m.limite_unita(a, "om")
 		"ritorno_stregone":
-			var da := m.dove("re_stregone")
+			var da := m.dove(m.stregone())
 			if da != "angmar" and not (m.reg["angmar"]["ctrl"] == "pl" and m.ha_armata("angmar", "pl")):
-				await m.sposta_pers(["re_stregone"], da, "angmar", "om")
+				await m.sposta_pers([m.stregone()], da, "angmar", "om")
 			await _recluta_in("sauron", 2, "angmar")
 			await _recluta_in("sauron", 1, "angmar", 1)
 		"mezzorchi", "olog_hai":
@@ -838,6 +840,8 @@ func gioca(lato: String, c: String) -> void:
 		"guerra_preparata":
 			await _recluta_in("sudest", 5, "gorgoroth")
 			await _recluta_in("sauron", 5, "nurn")
+		_:
+			await (m.guerrieri if Dati.carta(c)["set"] == "wome" else m.signori).gioca(c)
 
 
 ## «Poi puoi muovere … oppure attaccare»: Armate che soddisfano il filtro.
@@ -883,6 +887,8 @@ func _raduna(n: int, passi: int) -> void:
 				Forza.togli(m.reg[x]["om"], g)
 		m.nota("Un'Armata dell'Ombra raggiunge %s: %s." % [Dati.nome(a), Forza.descrivi(g)], "om")
 		await m.mostra("armata", {"da": da, "a": a, "g": g, "lato": "om", "via": mete[a]})
+		if m.opz["wome"]:
+			await m.guerrieri.segue(da, a)
 		await m.sistema(da)
 		await m.limite_unita(a, "om")
 		fatte[a] = true

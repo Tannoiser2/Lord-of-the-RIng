@@ -19,7 +19,7 @@ func _via():
 	match u[0]:
 		"menu": await scatto(u[1])
 		"guida":
-			mn.guida(int(A.get("s", "0")))
+			mn.guida(int(A.get("s", "0"))); await process_frame; mn.corrente.vai(int(A.get("s", "0")), int(A.get("p", "0")))
 			for i in 5: await process_frame
 			await scatto(u[1])
 		"tutorial":
@@ -34,7 +34,7 @@ func _via():
 		"gioco":
 			# fa giocare l'IA per N decisioni, poi lascia la scelta alla persona
 			var c := {"pl": A.get("pl", "persona"), "om": A.get("om", "ia"), "seme": int(A.get("seme", "5")), "ritmo": float(A.get("ritmo", "0")), "vista3d": A.get("3d", "") == "1", "opz": {"lome": A.get("lome", "") == "1", "wome": A.get("wome", "") == "1"}}
-			var mm := Motore.new(); mm.prepara(c["seme"])
+			var mm := Motore.new(); mm.prepara(c["seme"], c["opz"])
 			mm.controllori = {"pl": Fino.new(int(A.get("n", "0"))), "om": null}; mm.controllori["om"] = mm.controllori["pl"]
 			mm.controllori["pl"].fino_ctx = A.get("ctx", ""); mm.controllori["pl"].fino_lato = A.get("lato", "")
 			if int(A.get("n", "0")) > 0:

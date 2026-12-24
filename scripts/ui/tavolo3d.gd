@@ -287,7 +287,7 @@ func _parti(id: String) -> Array:
 	if _mesh.has(id):
 		return _mesh[id]
 	var out := []
-	var p := "res://assets/modelli/%s.glb" % id
+	var p := "res://assets/modelli/%s.glb" % UI.figura(id)
 	if ResourceLoader.exists(p):
 		var n: Node = load(p).instantiate()
 		_raccogli(n, Transform3D.IDENTITY, out)
@@ -307,7 +307,7 @@ func _raccogli(n: Node, t: Transform3D, out: Array) -> void:
 
 
 ## Larghezza in unità di ogni miniatura sul tavolo (la base compresa).
-const LARGHE := {"_r": 0.62, "_e": 0.80, "_c": 0.72, "nazgul": 1.25, "re_stregone": 1.35, "saruman": 0.85, "bocca": 0.9, "compagnia": 0.95, "balrog": 1.7, "re_angmar": 1.0, "barbalbero": 1.0, "sudest_e": 0.95}
+const LARGHE := {"_r": 0.62, "_e": 0.80, "_c": 0.72, "nazgul": 1.25, "re_stregone": 1.35, "saruman": 0.85, "bocca": 0.9, "compagnia": 0.95, "balrog": 1.7, "re_angmar": 1.0, "barbalbero": 1.0, "sudest_e": 0.95, "balrog_moria": 1.7, "numenoreano": 0.9, "gothmog": 0.9, "aquile_f": 1.05, "ent": 1.05, "ragni": 0.95, "corsari": 1.1, "smeagol": 0.6}
 
 
 func _larga(id: String) -> float:
@@ -397,10 +397,20 @@ func _schiera(pz: Array, scala := 1.0) -> Node3D:
 	return n
 
 
+var _mare_n: Node3D
+
+
 func ridisegna() -> void:
 	if foto.is_empty() or sv == null:
 		return
-	var fr: String = foto["comp"]["reg"] if foto["comp"]["mordor"] < 0 else ""
+	var fr: String = foto["comp"]["reg"] if foto["comp"]["mordor"] < 0 and not foto["comp"].get("mare", false) else ""
+	if _mare_n != null:
+		_mare_n.queue_free()
+		_mare_n = null
+	if foto["comp"].get("mare", false) and foto["comp"]["mordor"] < 0:
+		_mare_n = _miniatura("compagnia", Color(0.85, 0.68, 0.2))
+		_mare_n.position = _p3(MAPPA.centro("mare"))
+		pezzi_n.add_child(_mare_n)
 	for r in foto["reg"]:
 		var x: Dictionary = foto["reg"][r]
 		var a := MAPPA.pezzi(x["pl"])
@@ -474,7 +484,7 @@ func _segnalini() -> void:
 	for r in foto["reg"]:
 		if Dati.e_insediamento(r) and foto["reg"][r]["ctrl"] != Dati.reg(r)["lato"]:
 			conq.append(r + foto["reg"][r]["ctrl"])
-	var k := str([c["corr"], c["passi"], c["riv"], c["mordor"], c["comp"], c["guida"], foto["pv_om"], foto["pv_pl"], foto["pol"], foto["attiva"], foto["anelli"], foto["caccia"], foto["mazzi"], conq])
+	var k := str([c["corr"], c["passi"], c["riv"], c["mordor"], c["comp"], c["guida"], foto["pv_om"], foto["pv_pl"], foto["pol"], foto["attiva"], foto["anelli"], foto.get("anelli_n", {}), foto["caccia"], foto["mazzi"], conq])
 	if k == _segni_k:
 		return
 	_segni_k = k
@@ -497,9 +507,9 @@ func _segnalini() -> void:
 		var ps: int = foto["pol"][nz]
 		_tessera(UI.segno("naz_" + nz + ("" if foto["attiva"][nz] else "_pass")), MAPPA.casella_politica(ps, occ[ps]), 50.0)
 		occ[ps] += 1
-	for i in foto["anelli"]["pl"]:
+	for i in MAPPA.anelli_di(foto, "pl"):
 		_tessera(UI.segno("anello_%d" % i), MAPPA.p19([430.0, 470.0, 511.0][i], 50.0), 76.0)
-	for i in foto["anelli"]["om"]:
+	for i in MAPPA.anelli_di(foto, "om"):
 		_tessera(UI.segno("anello_om_%d" % i), MAPPA.p19([1487.0, 1527.0, 1568.0][i], 1262.0), 76.0)
 	for i in foto["caccia"]["om"] + foto["caccia"]["pl"]:
 		var om: bool = i < foto["caccia"]["om"]
@@ -525,7 +535,20 @@ func _segnalini() -> void:
 			d.material_override = _colore(Color(0.86, 0.83, 0.76))
 			segni_n.add_child(d)
 			_piano(UI.dorso(x[0]), q, Vector2(236, 438), h + 0.01)
-	_piano(UI.carta(c["guida"]), MAPPA.p19(1810, 141), Vector2(270, 502), 0.03)
+	for x in ([["pl_f", 150.0, 262.0], ["om_f", 1750.0, 1050.0]] if foto["mazzi"].has("pl_f") else []):
+		if foto["mazzi"][x[0]] > 0:
+			var q: Vector2 = MAPPA.p19(x[1], x[2])
+			var h: float = 0.03 * foto["mazzi"][x[0]]
+			var d := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(238 * S * 0.97, h, 128 * S * 0.97)
+			d.mesh = bm
+			d.position = _p3(q, h / 2.0)
+			d.material_override = _colore(Color(0.86, 0.83, 0.76))
+			segni_n.add_child(d)
+			_piano(UI.dorso(x[0]), q, Vector2(128, 238), h + 0.01)
+			segni_n.get_child(-1).rotation.y = -PI / 2.0
+	_piano(UI.carta(foto.get("guida_c", c["guida"])), MAPPA.p19(1810, 141), Vector2(270, 502), 0.03)
 	for i in c["comp"].size():
 		var f := _miniatura(c["comp"][i], Color(0.7, 0.56, 0.2))
 		f.scale *= 0.72

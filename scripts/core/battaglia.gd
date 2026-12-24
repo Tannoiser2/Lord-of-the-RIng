@@ -19,7 +19,12 @@ var carte := {"pl": "", "om": ""}
 var colpi_tot := {"pl": 0, "om": 0}
 var finita := false
 var esito := ""
-var capi_iniziali := 0
+var dunl := 0                          # «Morte ai Forgoil!»: Dunlandiani che valgono come Regolari di Isengard
+var no_carte_om := false              # «Maestà e gloria»
+var no_nz := false                    # «Dall'alto dei cieli»: niente Comando dei Nazgûl nel round
+var piu := 0                          # Forza aggiunta dalle Fazioni nel round
+var cessa := false                    # «Ritirata ordinata»: chi l'ha usata deve fermarsi o ritirarsi
+var sapienza := false                 # «Conoscenza malvagia» già usata in questa battaglia
 
 
 func _init(motore: Motore) -> void:
@@ -28,6 +33,11 @@ func _init(motore: Motore) -> void:
 
 func forza(l: String) -> Dictionary:
 	return fa if l == att else fd
+
+
+## La regione dell'Armata dell'Ombra.
+func reg_ombra() -> String:
+	return da if att == "om" else a
 
 
 func combatti(p_att: String, p_da: String, p_a: String, p_tipo: String, gruppo: Dictionary, p_extra := {}) -> void:
@@ -40,6 +50,10 @@ func combatti(p_att: String, p_da: String, p_a: String, p_tipo: String, gruppo: 
 	fa = gruppo
 	Forza.togli(m.reg[da][att], fa)
 	fd = m.reg[a][dif]
+	if extra.get("forgoil", false):
+		dunl = mini(m.guerrieri.n_in("dunlandiani", da), 3)
+		m.guerrieri.faz["dunlandiani"]["reg"].erase(da)
+		Forza.aggiungi(fa, "isengard", 0, dunl)
 	m.batt = {"att": att, "da": da, "a": a, "tipo": tipo, "fa": fa, "fd": fd, "round": 0}
 	m.nota("%s: %s attacca %s." % [{"campale": "Battaglia", "assedio": "Assalto", "sortita": "Sortita"}[tipo], Dati.nome(da) if da != a else Dati.nome(a), Dati.nome(a) if da != a else ("la Roccaforte" if tipo == "assedio" else "gli assedianti")], att)
 	# reazione politica: le Nazioni attaccate si attivano e avanzano
@@ -52,10 +66,15 @@ func combatti(p_att: String, p_da: String, p_a: String, p_tipo: String, gruppo: 
 		if await m.conferma("pl", "cavaliere_bianco", "Il Cavaliere Bianco", "Vuoi rinunciare al Comando di Gandalf il Bianco per annullare il Comando di tutti i Nazgûl in questa battaglia?", "Annulla i Nazgûl", "No"):
 			bianco_nz = true
 			m.nota("Il Cavaliere Bianco annulla il Comando dei Nazgûl.", "pl")
+	if "maesta" in m.tavolo["pl"] and not _compagni().is_empty():
+		if await m.conferma("pl", "maesta", "Maestà e gloria", "Vuoi scartare «Maestà e gloria»? Per tutta la battaglia l'Ombra non potrà giocare carte Combattimento né chiamare Fazioni.", "Scarta la carta", "Tienila", {"batt": self}):
+			m.scarta_tavolo("pl", "maesta")
+			no_carte_om = true
 	while not finita and not m.finita():
 		round_n += 1
 		m.batt["round"] = round_n
 		await _round()
+	_congeda_dunl()
 	# la retroguardia e i superstiti si riuniscono
 	if not Forza.vuota(fa):
 		Forza.unisci(m.reg[da][att], fa)
@@ -66,11 +85,22 @@ func combatti(p_att: String, p_da: String, p_a: String, p_tipo: String, gruppo: 
 	await m.sistema(a)
 
 
+## Alla fine della battaglia i Dunlandiani tornano a essere una Fazione.
+func _congeda_dunl() -> void:
+	if dunl <= 0:
+		return
+	var k := mini(dunl, fa["u"].get("isengard", [0, 0])[0])
+	dunl = 0
+	if k > 0:
+		Forza.aggiungi(fa, "isengard", 0, -k)
+		m.guerrieri.faz["dunlandiani"]["reg"][da] = m.guerrieri.n_in("dunlandiani", da) + k
+
+
 # ---------- Forza e Comando ----------
 
 func _comando_nz() -> int:
 	var fz := forza("om")
-	return 0 if bianco_nz else fz["nz"] + (2 if "re_stregone" in fz["pers"] else 0)
+	return 0 if bianco_nz or no_nz else fz["nz"] + (2 if fz["pers"].has("re_stregone") else int(Dati.c_e_stregone(fz["pers"])))
 
 
 func comando(l: String) -> int:
@@ -81,9 +111,11 @@ func comando(l: String) -> int:
 		if m.sar_ok():
 			n += fz["u"].get("isengard", [0, 0])[1]
 	for p in fz["pers"]:
-		if p == "re_stregone" or p in annullati or (p == "bianco" and bianco_nz):
+		if p in Dati.STREGONI or p in annullati or (p == "bianco" and bianco_nz):
 			continue
 		n += int(Dati.pers(p)["com"])
+	if "elrond" in fz["pers"] and not "elrond" in annullati:
+		n += fz["u"].get("elfi", [0, 0])[1]
 	return maxi(0, n - rin[l])
 
 
@@ -94,6 +126,12 @@ func forza_comb(l: String) -> int:
 		for p in fz["pers"]:
 			if p in Dati.CAPITANI_OVEST and not p in annullati:
 				n += 1
+			elif p == "balrog_moria":
+				n += 2
+			elif p == "barbalbero" and (Dati.reg(a)["naz"] == "rohan" or a in ["fangorn", "orthanc"]):
+				n += 1
+	if l == "om" and n > 0:
+		n += piu
 	return n
 
 
@@ -118,7 +156,7 @@ func puo_ritirarsi() -> bool:
 func _vie_ritirata() -> Array:
 	var out := []
 	for v in Dati.vicini(a):
-		if m.libera(v, dif) and m.reg[v]["assedio"] != dif and not (dif == "om" and m.protetta(v)):
+		if v != da and m.libera(v, dif) and m.reg[v]["assedio"] != dif and not (dif == "om" and m.protetta(v)):
 			out.append(v)
 	out.sort()
 	return out
@@ -132,6 +170,8 @@ func puo_rinchiudersi() -> bool:
 
 func _round() -> void:
 	annullati = []
+	no_nz = false
+	piu = 0
 	rin = {"pl": 0, "om": 0}
 	carte = {"pl": "", "om": ""}
 	var M := {"pl": {"c": 0, "r": 0, "max": 5, "meno": 0, "conv": 0, "no_r": false}, "om": {"c": 0, "r": 0, "max": 5, "meno": 0, "conv": 0, "no_r": false}}
@@ -149,10 +189,12 @@ func _round() -> void:
 			m.nota("Carta Combattimento: «%s»." % Dati.combat(Dati.carta(carte[l])["cb"])["nome"], l)
 	var cb := {"pl": Dati.carta(carte["pl"])["cb"] if carte["pl"] != "" else "", "om": Dati.carta(carte["om"])["cb"] if carte["om"] != "" else ""}
 	var ordine := _ordine(cb)
+	if m.opz["wome"]:
+		piu = m.guerrieri.forza_in_piu(cb["om"], reg_ombra())
 	# il Negromante pesca dopo aver usato la carta nel primo round
-	if round_n == 1 and carte["om"] != "" and "re_stregone" in forza("om")["pers"]:
+	if round_n == 1 and carte["om"] != "" and forza("om")["pers"].has("re_stregone"):
 		var mz: String = Dati.carta(carte["om"])["mazzo"]
-		if not m.mazzi[mz].is_empty() and await m.conferma("om", "negromante", "Negromante", "Il Re Stregone è in battaglia: vuoi pescare una carta dallo stesso mazzo?", "Pesca", "No"):
+		if m.mazzi.has(mz) and not m.mazzi[mz].is_empty() and await m.conferma("om", "negromante", "Negromante", "Il Re Stregone è in battaglia: vuoi pescare una carta dallo stesso mazzo?", "Pesca", "No"):
 			await m.pesca("om", mz)
 			await m.limite_mano("om")
 	# iniziativa 0: annullamenti
@@ -169,6 +211,8 @@ func _round() -> void:
 				m.nota("La carta dei Popoli Liberi è annullata.", "om")
 			else:
 				M["om"]["r"] += 1
+		if cb["om"] == "":
+			piu = 0
 		if cb[n] == "" and cb[l] in ["sfida", "pipistrelli"]:
 			cb[l] = ""
 	# iniziativa 1
@@ -180,6 +224,12 @@ func _round() -> void:
 				if cc.size() > 1:
 					i = await m.chiedi("om", {"ctx": "parole", "titolo": "Parole di potere", "testo": "Quale Compagno annulli per questo round?", "opz": cc.map(func(p): return {"t": m.nome_p(p), "pers": p})})
 				annullati.append(cc[i])
+		elif cb[l] in ["alte_arie", "vento_raduna"]:
+			await m.guerrieri.chiama_aquile(a)
+			if cb[l] == "alte_arie" and m.guerrieri.n_in("aquile_f", a) > 0:
+				m.guerrieri.togli("aquile_f", a)
+				no_nz = true
+				m.nota("Le Aquile annullano il Comando dei Nazgûl in questo round.", "pl")
 		elif cb[l] == "esploratori" and dif == "pl" and tipo != "assedio":
 			if puo_rinchiudersi():
 				var vie := not _vie_ritirata().is_empty()
@@ -200,6 +250,43 @@ func _round() -> void:
 			"flagello_durin":
 				nd = 3
 				sg = 4
+			"re_morti", "sventura":
+				if m.guerrieri.spendi("morti" if cb[l] == "re_morti" else "ent"):
+					nd = 3
+					sg = 4
+			"vecchio_odio":
+				var ro := reg_ombra()
+				var tt := []
+				for i in m.guerrieri.n_in("dunlandiani", ro):
+					tt.append(m.d6())
+				var c6 := tt.count(6)
+				m.nota("I Dunlandiani tirano %s: %d a segno." % [tt, c6], "om")
+				await m.mostra("tiri_extra", {"lato": "om", "tiri": tt, "sg": 6, "colpi": c6})
+				m.guerrieri.togli("dunlandiani", ro, tt.count(1))
+				await perdite("pl", c6)
+				if await _verifica():
+					return
+			"rapidita_orribile":
+				var x := m.d6()
+				m.nota("Orribile velocità: i Ragni tirano %d." % x, "om")
+				await m.mostra("tiri_extra", {"lato": "om", "tiri": [x], "sg": 5, "colpi": int(x >= 5)})
+				if x <= 2:
+					m.guerrieri.togli("ragni", reg_ombra())
+				elif x >= 5:
+					var o := []
+					if Forza.capitani(forza("pl")) > 0:
+						o.append({"t": "Elimina un Capitano", "k": "cap"})
+					for p in _compagni():
+						if m.livello(p) == 1:
+							o.append({"t": "Elimina " + m.nome_p(p), "k": p})
+					if not o.is_empty():
+						var i := 0
+						if o.size() > 1:
+							i = await m.chiedi("om", {"ctx": "alito", "titolo": "Orribile velocità", "testo": "Chi colpiscono i Ragni?", "opz": o})
+						if o[i]["k"] == "cap":
+							_cade_capitano()
+						else:
+							_cade(o[i]["k"])
 		if nd > 0:
 			await _attacco_extra(l, mini(5, nd), sg)
 			if await _verifica():
@@ -253,6 +340,17 @@ func _round() -> void:
 					M["om"]["c"] += k
 					if await _verifica():
 						return
+			"paura_padroni":
+				rin["om"] += comando("om")
+				M["om"]["c"] += 2
+			"servo_ombra":
+				var ss: Array = forza("om")["pers"].filter(func(p): return Dati.pers(p)["com"] > 0 and not (p in Dati.STREGONI and bianco_nz))
+				if not ss.is_empty():
+					var i := 0
+					if ss.size() > 1:
+						i = await m.chiedi("om", {"ctx": "servo_ombra", "titolo": "Servo dell'Ombra", "testo": "Al Comando di quale Servitore rinunci? I Popoli Liberi tirano un dado in meno per ogni punto.", "opz": ss.map(func(p): return {"t": m.nome_p(p), "pers": p})})
+					rin["om"] += int(Dati.pers(ss[i])["com"])
+					M["pl"]["meno"] += int(Dati.pers(ss[i])["com"])
 			"attacco_possente":
 				var cc := _compagni().filter(func(p): return Dati.pers(p)["com"] > 0 and not p in annullati)
 				if not cc.is_empty():
@@ -300,6 +398,8 @@ func _round() -> void:
 	for l in ["pl", "om"]:
 		C[l] = T[l]["colpi"] + T[l]["colpi_r"] + T[l]["conv"]
 	C["pl"] += confusi
+	if cb["om"] == "paura_padroni":
+		C["pl"] += T["pl"]["c"].count(6) + T["pl"]["r"].count(6)
 	await m.mostra("tiri", {"T": T, "round": round_n})
 	m.nota("Round %d: Popoli Liberi %d %s, Ombra %d." % [round_n, C["pl"], "colpo" if C["pl"] == 1 else "colpi", C["om"]])
 	# iniziativa 5 e 6
@@ -319,6 +419,16 @@ func _round() -> void:
 			"muro_scudi":
 				if C["om"] >= 2:
 					C["om"] -= 1
+			"popolo_feroce":
+				var mx := mini(C["pl"], m.guerrieri.n_in("dunlandiani", reg_ombra()))
+				if mx > 0:
+					var k := await m.guerrieri._quanti("om", "dunlandiani", mx, "Popolo feroce: colpi subiti %d" % C["pl"], {"perdite": true}, 0)
+					m.guerrieri.togli("dunlandiani", reg_ombra(), k)
+					C["pl"] -= k
+			"ritirata_ordinata":
+				if C["om"] >= 1 and await m.conferma("pl", "ritirata_ordinata", "Ritirata ordinata", "Colpi subiti: %d. Vuoi annullarne uno? Alla fine del round dovrai %s." % [C["om"], "interrompere l'attacco" if att == "pl" else "ritirarti, se è possibile"], "Annulla un colpo", "No", {"batt": self, "colpi": C["om"]}):
+					C["om"] -= 1
+					cessa = true
 			"colpo_fatale":
 				if T["pl"]["colpi_r"] > 0:
 					await _fatale(T["pl"]["colpi_r"])
@@ -338,14 +448,14 @@ func _round() -> void:
 					if Forza.capitani(forza("pl")) > 0:
 						o.append({"t": "Elimina un Capitano: -1 colpo", "k": "cap"})
 					for p in _compagni():
-						o.append({"t": "Elimina %s: -%d colpi" % [m.nome_p(p), m.livello(p)], "k": p})
+						o.append({"t": "Elimina %s: -%d colpi" % [m.nome_p(p), m.livello_cb(p)], "k": p})
 					var i := await m.chiedi("pl", {"ctx": "morte_eroica", "titolo": "Morte eroica", "testo": "Colpi subiti: %d. Vuoi sacrificare qualcuno?" % C["om"], "opz": o, "colpi": C["om"], "batt": self})
 					if i > 0:
 						if o[i]["k"] == "cap":
 							_cade_capitano()
 							C["om"] -= 1
 						else:
-							C["om"] = maxi(0, C["om"] - m.livello(o[i]["k"]))
+							C["om"] = maxi(0, C["om"] - m.livello_cb(o[i]["k"]))
 							_cade(o[i]["k"])
 			"alito_nero":
 				if T["om"]["colpi_r"] > 0:
@@ -353,7 +463,7 @@ func _round() -> void:
 					if Forza.capitani(forza("pl")) > 0:
 						o.append({"t": "Elimina un Capitano", "k": "cap"})
 					for p in _compagni():
-						if m.livello(p) <= T["om"]["colpi_r"]:
+						if m.livello_cb(p) <= T["om"]["colpi_r"]:
 							o.append({"t": "Elimina " + m.nome_p(p), "k": p})
 					if o.size() > 1:
 						var i := await m.chiedi("om", {"ctx": "alito", "titolo": "Alito Nero", "testo": "Chi colpisce l'Alito Nero?", "opz": o})
@@ -365,6 +475,8 @@ func _round() -> void:
 	# 4. perdite: prima l'attaccante
 	for l in [att, dif]:
 		await perdite(l, C[Dati.altro(l)])
+	if cb["om"] == "portati_vento":
+		await m.guerrieri.vento_porta(self)
 	# iniziativa 7
 	for l in ordine:
 		if Forza.unita(forza("om")) == 0 or Forza.unita(forza("pl")) == 0:
@@ -380,12 +492,40 @@ func _round() -> void:
 				var s := Forza.scelte(forza("om"))
 				if s > 0:
 					await _attacco_extra("om", mini(5, s), 5, true)
+			"vento_raduna":
+				if m.reg[a]["assedio"] == "om":
+					continue
+				var tt := []
+				for i in mini(5, m.guerrieri.n_in("aquile_f", a)):
+					tt.append(m.d6())
+				var c6 := tt.count(6)
+				m.nota("Le Aquile tirano %s: %d a segno." % [tt, c6], "pl")
+				await m.mostra("tiri_extra", {"lato": "pl", "tiri": tt, "sg": 6, "colpi": c6})
+				m.guerrieri.togli("aquile_f", a, tt.count(1))
+				await perdite("om", c6)
+			"tele_ombra":
+				if C["om"] > C["pl"] and m.guerrieri.n_in("ragni", reg_ombra()) > 0:
+					if await m.conferma("om", "tele_ombra", "Tele d'ombra", "Vuoi eliminare un Ragno per segnare un colpo in più?", "Elimina un Ragno", "No", {"batt": self}):
+						m.guerrieri.togli("ragni", reg_ombra())
+						await perdite("pl", 1)
 			"grande_schiera":
 				if Forza.unita(forza("om")) >= 2 * Forza.unita(forza("pl")):
 					m.nota("La grande schiera segna un colpo.", "om")
 					await perdite("pl", 1)
 	if await _verifica():
 		return
+	# iniziativa 8: le Fazioni alla fine del round
+	if cb["pl"] in ["terrore_morti", "foresta_sorge"]:
+		var f := "morti" if cb["pl"] == "terrore_morti" else "ent"
+		if await m.conferma("pl", "ferma_battaglia", Dati.combat(cb["pl"])["nome"], "Vuoi eliminare un %s per terminare la battaglia?" % Guerrieri.UNO[f], "Termina la battaglia", "No", {"batt": self}) and m.guerrieri.spendi(f):
+			finita = true
+			esito = "interrotta"
+			m.nota("Le Fazioni dei Popoli Liberi mettono fine alla battaglia.", "pl")
+			return
+	if cb["om"] == "ultimo_colpo" and tipo == "assedio" and m.guerrieri.n_in("corsari", a) > 0 and not cessa:
+		if await m.conferma("om", "ultimo_colpo", "L'ultimo colpo del destino", "Vuoi eliminare un Corsaro per prolungare l'assalto di un round?", "Elimina un Corsaro", "No", {"batt": self}):
+			m.guerrieri.togli("corsari", a)
+			return
 	await _continua()
 
 
@@ -435,7 +575,7 @@ func _fatale(k: int) -> void:
 	var o := []
 	if fz["nz"] > 0:
 		o.append({"t": "Un Nazgûl", "k": "nz"})
-	if "re_stregone" in fz["pers"] and k < 2 and fz["nz"] == 0:
+	if Dati.c_e_stregone(fz["pers"]) and k < 2 and fz["nz"] == 0:
 		pass
 	if k >= 2:
 		for p in fz["pers"]:
@@ -480,7 +620,10 @@ func perdite(l: String, n: int, fz := {}) -> void:
 		match x["k"]:
 			"r":
 				Forza.aggiungi(fz, x["naz"], 0, -1)
-				m._perdi(x["naz"], 0)
+				if x["naz"] == "isengard" and dunl > 0 and l == att:
+					dunl -= 1
+				else:
+					m._perdi(x["naz"], 0)
 			"e":
 				_riduci(fz, x["naz"])
 			"ee":
@@ -509,13 +652,18 @@ func _verifica() -> bool:
 	if not ma and not md:
 		return false
 	finita = true
+	if not ma:
+		_congeda_dunl()
 	if ma:
 		m.distruggi_capi(fa, att)
 	if md:
 		m.distruggi_capi(fd, dif)
+	if m.opz["wome"]:
+		if (md if att == "pl" else ma) and Forza.unita(m.reg[reg_ombra()]["om"]) == 0:
+			m.guerrieri.armata_distrutta(reg_ombra())
 	esito = "pari" if ma and md else (dif if ma else att)
 	m.nota({"pl": "I Popoli Liberi vincono la battaglia.", "om": "L'Ombra vince la battaglia.", "pari": "Entrambe le Armate sono distrutte."}[esito], esito)
-	if md and not ma:
+	if md and not ma and Forza.unita(fa) > 0:
 		if tipo == "assedio":
 			if m.reg[a]["assedio"] == dif:
 				m.reg[a]["assedio"] = ""
@@ -528,8 +676,9 @@ func _verifica() -> bool:
 
 
 func _avanza() -> void:
-	if m.reg[a]["assedio"] == dif:
-		pass
+	_congeda_dunl()
+	if Forza.unita(fa) == 0:
+		return
 	var g := {}
 	if Forza.voci(fa).size() == 1 and Forza.unita(fa) == 1:
 		if await m.conferma(att, "avanza", "Avanzata", "Vuoi occupare %s?" % Dati.nome(a), "Avanza", "Resta", {"batt": self}):
@@ -544,6 +693,8 @@ func _avanza() -> void:
 	Forza.togli(fa, g)
 	Forza.unisci(m.reg[a][att], g)
 	await m.mostra("armata", {"da": da, "a": a, "g": g, "lato": att})
+	if m.opz["wome"] and att == "om":
+		await m.guerrieri.segue(da, a)
 	await m.arriva(a, att)
 	if att == "pl":
 		for p in g["pers"]:
@@ -555,6 +706,7 @@ func _rinchiudi() -> void:
 	finita = true
 	esito = "assedio"
 	m.nota("I difensori si chiudono nella Roccaforte di %s." % Dati.nome(a), dif)
+	_congeda_dunl()
 	var g := {}
 	var amm := m._parte_ammessa(fa, a)
 	amm["pers"] = amm["pers"].filter(func(p): return m.livello(p) > 0)
@@ -566,6 +718,8 @@ func _rinchiudi() -> void:
 	Forza.togli(fa, g)
 	Forza.unisci(m.reg[a][att], g)
 	await m.mostra("armata", {"da": da, "a": a, "g": g, "lato": att})
+	if m.opz["wome"] and att == "om":
+		await m.guerrieri.segue(da, a)
 	await m.arriva(a, att)
 	await m.limite_unita(a, dif)
 	await m.limite_unita(a, att)
@@ -584,6 +738,8 @@ func _ritirata() -> bool:
 	esito = "ritirata"
 	m.nota("L'Armata si ritira a %s." % Dati.nome(r), dif)
 	await m.mostra("armata", {"da": a, "a": r, "g": g, "lato": dif})
+	if m.opz["wome"] and dif == "om":
+		await m.guerrieri.segue(a, r, true)
 	await m.arriva(r, dif)
 	await m.limite_unita(r, dif)
 	if tipo == "campale":
@@ -595,6 +751,16 @@ func _ritirata() -> bool:
 
 func _continua() -> void:
 	var forzati := int(extra.get("forzati", 0))
+	if cessa:
+		cessa = false
+		if att == "pl":
+			finita = true
+			esito = "interrotta"
+			m.nota("I Popoli Liberi si sganciano in buon ordine.", "pl")
+			return
+		if puo_ritirarsi():
+			await _ritirata()
+			return
 	if round_n < forzati:
 		return
 	if tipo == "assedio":
@@ -604,6 +770,8 @@ func _continua() -> void:
 		for n in nn:
 			if fa["u"][n][1] > 0 and m.caduti[n][0] + m.riserva[n][0] > 0:
 				o.append({"t": "Continua: riduci una Scelta di " + Forza.nome_naz(n), "naz": n})
+		if "numenoreano" in fa["pers"] and not sapienza:
+			o.append({"t": "Continua: Conoscenza malvagia", "k": "sapienza"})
 		var i := 0
 		if o.size() > 1:
 			i = await m.chiedi(att, {"ctx": "continua_assedio", "titolo": "L'assalto", "testo": "Un assalto dura un round, ma puoi prolungarlo riducendo una Scelta a Regolare.", "opz": o, "batt": self})
@@ -611,7 +779,11 @@ func _continua() -> void:
 			finita = true
 			esito = "interrotta"
 			return
-		_riduci(fa, o[i]["naz"])
+		if o[i].has("k"):
+			sapienza = true
+			m.nota("Conoscenza malvagia: l'assalto continua.", "om")
+		else:
+			_riduci(fa, o[i]["naz"])
 		return
 	if not extra.get("no_stop", false):
 		if not await m.conferma(att, "continua", "La battaglia di " + Dati.nome(a), "Vuoi continuare l'attacco?", "Continua", "Interrompi", {"batt": self}):
@@ -632,12 +804,16 @@ func carte_giocabili(l: String) -> Array:
 			return []
 		if round_n == 1 and extra.get("primo_no_carte", false) and _compagni().is_empty():
 			return []
+	elif no_carte_om:
+		return []
 	var out := []
 	for c in m.mano[l]:
 		if cb_ok(l, Dati.carta(c)["cb"]):
 			out.append(c)
 	if l == "om" and "balrog" in m.tavolo["om"] and cb_ok("om", "flagello_durin"):
 		out.append("balrog")
+	if m.opz["wome"]:
+		out.append_array(m.guerrieri.chiamate(self, l))
 	return out
 
 
@@ -667,9 +843,15 @@ func cb_ok(l: String, cb: String) -> bool:
 		"esploratori":
 			return dif == "pl" and tipo != "assedio" and (puo_rinchiudersi() or not _vie_ritirata().is_empty())
 		"flagello_durin":
-			return Dati.dist("moria", a) <= 2
+			return Dati.dist("moria", a) <= 2 or "balrog_moria" in forza("om")["pers"]
+		"ritirata_ordinata":
+			return capi and tipo != "assedio"
+		"paura_padroni", "servo_ombra":
+			return not forza("om")["pers"].is_empty()
+		"":
+			return false
 		"alito_nero", "parole_potere":
-			return forza("om")["nz"] > 0 or "re_stregone" in forza("om")["pers"]
+			return forza("om")["nz"] > 0 or Dati.c_e_stregone(forza("om")["pers"])
 		"crudele_morte":
 			return _comando_nz() >= 2
 		"terribili", "terrore", "fetore":
@@ -693,6 +875,8 @@ func _scegli_carta(l: String) -> void:
 	var i := await m.chiedi(l, {"ctx": "carta_battaglia", "titolo": "Carta Combattimento", "testo": "Round %d a %s: vuoi giocare una carta per il suo effetto di Combattimento?" % [round_n, Dati.nome(a)], "opz": o, "batt": self})
 	if i > 0:
 		carte[l] = cc[i - 1]
+		if Dati.carta(cc[i - 1])["mazzo"].begins_with("cb"):
+			return
 		m.scarti[l].append(cc[i - 1])
 		if cc[i - 1] in m.mano[l]:
 			m.mano[l].erase(cc[i - 1])

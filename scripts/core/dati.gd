@@ -20,7 +20,7 @@ const CAPITANI_OVEST := ["gandalf", "grampasso", "aragorn", "legolas", "gimli", 
 const DADO_PL := ["p", "p", "r", "v", "re", "w"]
 const DADO_OM := ["o", "p", "e", "r", "v", "re"]
 const NOMI_DADO := {"p": "Personaggio", "e": "Esercito", "r": "Reclutamento", "v": "Evento", "re": "Reclutamento/Esercito",
-	"w": "Volontà dell'Ovest", "o": "Occhio"}
+	"w": "Volontà dell'Ovest", "o": "Occhio", "c": "Pesca una carta", "b": "Usa il Balrog"}
 ## Tessere Caccia. v: danno (99 = Occhio, 98 = dado), riv: icona Rivela, stop: icona Stop, sp: "" normale, "pl"/"om" speciale.
 const TESSERE := {
 	"O": {"v": 99, "riv": true, "stop": false, "sp": ""},
@@ -37,8 +37,18 @@ const TESSERE := {
 	"tana_shelob": {"v": 98, "riv": false, "stop": true, "sp": "om"},
 	"anello_mio": {"v": 99, "riv": true, "stop": true, "sp": "om"},
 	"avanti": {"v": 3, "riv": false, "stop": true, "sp": "om"},
+	"smeagol": {"v": 0, "riv": false, "stop": false, "sp": "sm"},
 	"daccelo": {"v": 1, "riv": true, "stop": true, "sp": "om"},
 }
+## Espansioni: il Re Stregone e la Bocca di Sauron hanno due versioni.
+const STREGONI := ["re_stregone", "re_angmar"]
+## Servitori che camminano (non volano come i Nazgûl).
+const A_PIEDI := ["bocca", "numenoreano", "gothmog", "balrog_moria"]
+## Dadi speciali: facce. La x in fondo è la stella (il dado può essere tolto dal gioco). c pesca una carta, b usa il Balrog.
+const DADI_SPECIALI := {"vilya": ["ex", "r", "v", "c", "c", "ox"], "nenya": ["px", "r", "v", "c", "c", "ox"], "narya": ["p", "r", "v", "c", "e", "o"],
+	"balrog": ["px", "b", "b", "r", "c", "ox"], "gothmog": ["ex", "e", "r", "r", "c", "ox"],
+	"fazpl": ["r", "r", "gp", "gp", "pr", "gr"], "fazom": ["r", "gp", "pr", "gr", "o", "w"]}
+const NOMI_SPECIALI := {"vilya": "Vilya", "nenya": "Nenya", "narya": "Narya", "balrog": "Balrog", "gothmog": "Gothmog"}
 const SACCHETTO := ["O", "O", "O", "O", "0R", "0R", "1R", "1R", "1", "1", "2R", "2", "2", "3", "3", "3"]
 
 static var _mappa := {}
@@ -61,12 +71,16 @@ static func regioni() -> Dictionary:
 	return mappa()["regioni"]
 
 
+## La carta «La via occidentale» vale come una regione, solo per la Compagnia.
+const MARE := {"nome": "mare aperto", "naz": "", "ins": "", "lato": "", "pv": 0, "vicini": [], "costa": false, "c": [985.0, 1720.0]}
+
+
 static func reg(r: String) -> Dictionary:
-	return regioni()[r]
+	return MARE if r == "mare" else regioni()[r]
 
 
 static func nome(r: String) -> String:
-	return regioni()[r]["nome"] if regioni().has(r) else r
+	return regioni()[r]["nome"] if regioni().has(r) else ("mare aperto" if r == "mare" else r)
 
 
 static func vicini(r: String) -> Array:
@@ -90,6 +104,12 @@ static func carte() -> Array:
 static func carta(id: String) -> Dictionary:
 	_prepara()
 	return _per_id.get(id, {})
+
+
+## Tipo della carta per gli effetti che parlano di carte Personaggio, Esercito o Reclutamento: le carte Fazione non contano.
+static func tipo_ev(id: String) -> String:
+	var c := carta(id)
+	return "" if c["mazzo"].ends_with("_f") else c["dado"]
 
 
 static func combat(cb: String) -> Dictionary:
@@ -137,3 +157,22 @@ static func distanze(da: String) -> Dictionary:
 
 static func dist(a: String, b: String) -> int:
 	return distanze(a).get(b, 99)
+
+
+static func c_e_stregone(pers: Array) -> bool:
+	return "re_stregone" in pers or "re_angmar" in pers
+
+
+## Il risultato di un dado: «vilya:ex» vale «e».
+static func base_dado(d: String) -> String:
+	if d.begins_with("faz"):
+		return ""
+	return d.get_slice(":", 1).trim_suffix("x") if ":" in d else d
+
+
+static func nome_dado(d: String) -> String:
+	if d.begins_with("faz"):
+		return Guerrieri.NOMI_DADO[d.get_slice(":", 1)]
+	if ":" in d:
+		return "%s (dado %s)" % [NOMI_DADO[base_dado(d)], NOMI_SPECIALI[d.get_slice(":", 0)]]
+	return NOMI_DADO[d]

@@ -70,6 +70,20 @@ func _costruisci() -> void:
 	o.add_child(_scelta([["Lenta", 1.7], ["Normale", 1.0], ["Veloce", 0.45], ["Subito", 0.0]], ritmo, func(x): ritmo = x))
 	o.add_child(UI.testo("Tavolo:", 21, UI.INCHIOSTRO, true))
 	o.add_child(_scelta([["2D", false], ["3D con miniature", true]], vista3d, func(x): vista3d = x))
+	var e := UI.riga(14)
+	pv.add_child(e)
+	e.add_child(UI.testo("Espansioni:", 21, UI.INCHIOSTRO, true))
+	for x in [["lome", "I Signori della Terra di Mezzo", "Elrond, Galadriel, Sméagol, il Balrog, Gothmog, dadi speciali e 13 carte"], ["wome", "I Guerrieri della Terra di Mezzo", "Sei Fazioni (Ent, Aquile, Morti, Corsari, Dunlandiani, Ragni), un terzo mazzo e i dadi Fazione"]]:
+		var bx := UI.bottone("", 20, "neutro")
+		bx.tooltip_text = x[2]
+		var dip := func():
+			bx.text = "%s: %s" % [x[1], "sì" if espansioni[x[0]] else "no"]
+			UI.tingi(bx, UI.VERDE if espansioni[x[0]] else UI.SEPPIA, UI.VERDE_SCURO)
+		bx.pressed.connect(func():
+			espansioni[x[0]] = not espansioni[x[0]]
+			dip.call())
+		dip.call()
+		e.add_child(bx)
 	var b := UI.riga(12)
 	b.alignment = BoxContainer.ALIGNMENT_CENTER
 	pv.add_child(b)
@@ -162,7 +176,7 @@ func _riprendi(sv: Dictionary) -> void:
 
 
 func _tutorial() -> void:
-	main.gioca({"pl": "persona", "om": "ia", "livello": 1, "ritmo": 1.0, "vista3d": false, "tutorial": true, "seme": 77})
+	main.gioca({"pl": "persona", "om": "ia", "livello": 1, "ritmo": 1.0, "vista3d": false, "tutorial": true, "seme": 77, "opz": espansioni.duplicate()})
 
 
 func _codice() -> void:

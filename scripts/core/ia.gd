@@ -23,7 +23,13 @@ const VAL := {"mantelli": 3, "corda": 3, "fiala": 6, "smeagol_aiuta": 5, "mithri
 	"nazgul_colpiscono": 7, "ferita_morgul": 11, "richiamo_anello": 9, "rottura": 8, "dolore_fatica": 4, "crebain": 5, "balrog": 4, "occhio_palpebre": 3, "incantesimi": 6, "grond": 12,
 	"palantir": 6, "vermilinguo": 5, "spettri_giro": 5, "capitano_nero": 7, "ritorno_valinor": 5, "uruk_hai": 12, "follia_denethor": 9, "giorno_senza_alba": 5, "minacce": 5,
 	"corvo_tempesta": 6, "ombre_radunano": 3, "ombra_allunga": 5, "ombra_muove": 9, "corsari": 5, "furia_dunlandiani": 7, "ritorno_stregone": 3, "mezzorchi": 4, "olog_hai": 4,
-	"troll_collina": 5, "nuovo_potere": 11, "molti_re": 9, "re_rivelato": 10, "ombre_monti": 8, "orchi_moltiplicano": 9, "orda_est": 8, "mostri_destati": 6, "guerra_preparata": 11, "pozzi_mordor": 10}
+	"troll_collina": 5, "nuovo_potere": 11, "molti_re": 9, "re_rivelato": 10, "ombre_monti": 8, "orchi_moltiplicano": 9, "orda_est": 8, "mostri_destati": 6, "guerra_preparata": 11, "pozzi_mordor": 10,
+	"sentieri_sicuri": 4, "conosci_strada": 6, "tre_anelli": 5, "vento_ovest": 5, "ogni_poco": 8, "raminghi_nord": 7, "arriva_balrog": 4, "porte_chiuse": 6, "non_torneremo": 6, "sapere_anelli": 3,
+	"capitano_disperazione": 4, "follia_orrore": 7, "ombra_dol_guldur": 8, "lo_avremo": 5,
+	"lunga_battaglia": 4, "fidarsi": 5, "maesta": 5, "via_occidentale": 0, "presagio": 5, "barche": 9, "creature_alate": 8, "ben_custoditi": 4, "dalla_parte": 5,
+	"pietra_erech": 4, "sentieri_morti": 6, "porta_oscura": 1, "spettri_paura": 8, "piu_vento": 4, "lunghe_file": 4, "piombarono": 6, "servono_ali": 3, "portati_lontano": 9, "ent_destano": 5,
+	"saruman_vicino": 4, "padri_alberi": 3, "marcia_ent": 9, "unione_forze": 3, "caso_previsione": 4, "grande_flotta": 5, "vele_nere": 4, "navi_pescaggio": 7, "selvaggi": 5, "morte_forgoil": 7,
+	"armati_saruman": 4, "arti_shelob": 5, "cose_malvagie": 7, "figli_ungoliant": 6, "enormi": 4, "prole": 5, "volonta_malizia": 4, "servi_sauron": 4}
 
 
 func decide(m: Motore, lato: String, q: Dictionary) -> int:
@@ -34,6 +40,10 @@ func scegli(m: Motore, lato: String, q: Dictionary) -> int:
 	var ctx: String = q["ctx"]
 	if ctx == "dado":
 		piano = _pianifica(m, lato, q)
+		if not m.vilya_ora and piano.get("p", 0.0) >= 11.0 and piano.get("d", "w") != "w" and piano.get("anello", "") == "":
+			for i in q["opz"].size():
+				if q["opz"][i]["k"] == "vilya":
+					return i
 		if piano.is_empty():
 			return _indice(q, func(o): return o["k"] == "passa", 0)
 		if piano.get("anello", "") != "":
@@ -123,6 +133,8 @@ func _comando(m: Motore, f: Dictionary) -> int:
 		n += int(Dati.pers(p)["com"])
 	if m.sar_ok():
 		n += f["u"].get("isengard", [0, 0])[1]
+	if "elrond" in f["pers"]:
+		n += f["u"].get("elfi", [0, 0])[1]
 	return n
 
 
@@ -132,6 +144,8 @@ func _stat(m: Motore, f: Dictionary) -> Array:
 	for p in f["pers"]:
 		if p in Dati.CAPITANI_OVEST:
 			b += 1
+		elif p == "balrog_moria":
+			b += 2
 	return [Forza.unita(f) - e, e, _comando(m, f), b]
 
 
@@ -184,7 +198,7 @@ func _pianifica(m: Motore, lato: String, q: Dictionary) -> Dictionary:
 			var fam: String = {"muovi": "mov", "attacca": "att", "recluta": "rec", "voce": "rec", "servitori": "naz", "carta": "car", "pesca": "pes", "compagnia": "com"}.get(a["k"], "")
 			if fam != "" and p > 0:
 				p = p * float(pesi.get(lato + "_" + fam, 1.0)) + float(pesi.get(lato + "_" + fam + "+", 0.0))
-			# un dado prezioso si spende solo se rende
+			# il dado Fazione serve solo alle Fazioni: si usa volentieri quando gli altri rendono poco
 			if d == "w":
 				p -= 3.0
 			elif d == "re":
@@ -197,7 +211,7 @@ func _pianifica(m: Motore, lato: String, q: Dictionary) -> Dictionary:
 				best["d"] = d
 				best["a"] = a
 	# un Anello Elfico, se trasforma un dado inutile in un'azione importante
-	if m.anelli[lato] > 0 and not m.anello_usato[lato]:
+	if m.anelli[lato] > 0 and not m.anello_usato[lato] and q["opz"].any(func(o): return o["k"] == "anello"):
 		var alt := _con_anello(m, lato, best.get("p", -5.0))
 		if not alt.is_empty():
 			return alt
@@ -248,6 +262,16 @@ func _valuta(m: Motore, lato: String, d: String, a: Dictionary) -> Dictionary:
 			return _piano_nazgul(m)
 		"muovi":
 			return _piano_muovi(m, lato, a["capo"])
+		"narya":
+			return {"p": _val_diplomazia(m, "pl", a["naz"]) + 3.0 * (m.pol[a["naz"]] - 1)}
+		"ferma_balrog":
+			return {"p": 3.0 if m.dove("balrog_moria") == "moria" else 9.0}
+		"via_carta":
+			return {"p": 1.5 if a.get("anello", false) else 3.0}
+		"balrog", "stregoneria":
+			return _piano_servitore(m, "balrog_moria" if a["k"] == "balrog" else "numenoreano")
+		"gothmog":
+			return {"p": 3.4 if a["m"] == 0 else 3.0}
 		"attacca":
 			return _piano_attacco(m, lato, a["capo"])
 		"diplomazia", "abilita":
@@ -261,7 +285,10 @@ func _valuta(m: Motore, lato: String, d: String, a: Dictionary) -> Dictionary:
 				return {"p": 2.2 * mini(3, m.riserva["isengard"][0]) + 0.5}
 			return {"p": 2.6 * mini(2, mini(m.reg["orthanc"]["om"]["u"].get("isengard", [0, 0])[0], m.riserva["isengard"][1])) + 0.3}
 		"pesca":
-			var n: int = m.mano[lato].size()
+			if a["m"].ends_with("_f"):
+				var nf: int = m.mano[lato].filter(func(c): return Dati.carta(c)["mazzo"].ends_with("_f")).size()
+				return {"p": ([4.0, 3.6, 3.0, 2.0, 0.6][mini(nf, 4)] if d.begins_with("faz") else [3.4, 2.6, 1.8, 0.8, 0.0][mini(nf, 4)]) if Guerrieri.PL.any(func(f): return m.guerrieri.gioca_f(f)) or lato == "om" or nf < 2 else 0.9}
+			var n: int = m.mano[lato].filter(func(c): return not Dati.carta(c)["mazzo"].ends_with("_f")).size()
 			var p = [5.5, 5.2, 4.8, 4.2, 3.6, 2.6, 1.0][mini(n, 6)]
 			if lato == "om" and a["m"] == "om_p" and m.comp["corr"] >= 5:
 				p += 0.8
@@ -270,6 +297,16 @@ func _valuta(m: Motore, lato: String, d: String, a: Dictionary) -> Dictionary:
 			return {"p": p}
 		"carta":
 			return {"p": _val_carta(m, lato, a["carta"])}
+		"faz_entra":
+			return {"p": {"morti": 9.0, "aquile_f": 7.0, "ent": 11.0, "corsari": 7.5, "dunlandiani": 8.5, "ragni": 6.5}[a["faz"]]}
+		"faz_recluta":
+			return {"p": {"morti": 4.0, "aquile_f": 3.0, "ent": 4.5, "corsari": 2.8, "dunlandiani": 4.0, "ragni": 3.0}[a["faz"]] - 0.25 * m.guerrieri.tot(a["faz"])}
+		"faz_carta":
+			return {"p": 4.2}
+		"vele":
+			return {"p": 2.5}
+		"via_maesta":
+			return {"p": 0.6}
 		"via_palantir":
 			return {"p": 2.5}
 		"via_follia":
@@ -339,6 +376,11 @@ func _dichiara(m: Motore, q: Dictionary) -> int:
 			continue
 		if "moria" in perc[r]["via"] and "balrog" in m.tavolo["om"]:
 			p -= 4.0
+		if m.opz["lome"]:
+			if m.in_gioco("balrog_moria") and m.dove("balrog_moria") in perc[r]["via"]:
+				p -= 5.0
+			if "smeagol" in m.comp["comp"] and m._citta_pl(r):
+				p -= 2.5
 		if p > bp:
 			bp = p
 			best = i
@@ -355,6 +397,8 @@ func _val_compagno(m: Motore, c: String) -> float:
 			return 3.5
 		"boromir":
 			return 6.0
+		"smeagol":
+			return 4.0
 	return 5.5
 
 
@@ -593,7 +637,14 @@ func _piano_recluta(m: Motore, lato: String) -> Dictionary:
 
 
 func _piano_entra(m: Motore, p: String) -> Dictionary:
-	var v: float = {"saruman": 22.0, "re_stregone": 17.0, "bocca": 16.0, "bianco": 21.0, "aragorn": 22.0}[p]
+	var v: float = {"saruman": 22.0, "re_stregone": 17.0, "bocca": 16.0, "bianco": 21.0, "aragorn": 22.0, "elrond": 15.0, "galadriel": 15.5,
+		"balrog_moria": 14.0, "gothmog": 14.0, "re_angmar": 19.0, "numenoreano": 16.0, "barbalbero": 2.5}[p]
+	if p == "re_stregone" and m.in_gioco("re_angmar"):
+		v = 4.0
+	elif p == "re_angmar" and m.in_gioco("re_stregone"):
+		return {}
+	elif p == "elrond" and minaccia(m, "rivendell", "pl") > difesa(m, "rivendell", "pl") * 2.0 or p == "galadriel" and minaccia(m, "lorien", "pl") > difesa(m, "lorien", "pl") * 2.0:
+		v = 7.0
 	var rr := m.dove_entra(p)
 	var best: String = rr[0]
 	var bp := -9.0
@@ -609,6 +660,14 @@ func _piano_entra(m: Motore, p: String) -> Dictionary:
 			bp = x
 			best = r
 	return {"p": v, "via": {"entra_dove": [best]}}
+
+
+## Usare l'Armata di un Servitore (il Balrog, la Bocca di Sauron).
+func _piano_servitore(m: Motore, p: String) -> Dictionary:
+	if p == "balrog_moria" and not m.balrog_attivo:
+		return {"p": 5.0}
+	var r := m.dove(p)
+	return {"p": maxf(0.5, maxf(_piano_attacco(m, "om", false, r).get("p", 0.0), _piano_muovi(m, "om", true, r).get("p", 0.0))) + (0.5 if p == "balrog_moria" else 0.0)}
 
 
 # ---------- bersagli e movimenti ----------
@@ -693,10 +752,12 @@ func _pot(m: Motore, bb: Array, r: String, w: float) -> float:
 	return b
 
 
-func _piano_muovi(m: Motore, lato: String, capo: bool) -> Dictionary:
+func _piano_muovi(m: Motore, lato: String, capo: bool, solo := "") -> Dictionary:
 	var bb := _bersagli(m) if lato == "om" else _bersagli_pl(m)
 	var mosse := []
 	for da in m.armate_mobili(lato, capo):
+		if solo != "" and da != solo:
+			continue
 		var f: Dictionary = m.reg[da][lato]
 		var assedia: bool = m.reg[da]["assedio"] == Dati.altro(lato)
 		var tieni := _guarnigione(m, da, lato)
@@ -765,10 +826,12 @@ func _piano_muovi(m: Motore, lato: String, capo: bool) -> Dictionary:
 
 # ---------- attacchi ----------
 
-func _piano_attacco(m: Motore, lato: String, capo: bool) -> Dictionary:
+func _piano_attacco(m: Motore, lato: String, capo: bool, solo := "") -> Dictionary:
 	var best := {"p": -9.0}
 	var nem := Dati.altro(lato)
 	for x in m.attacchi(lato, capo):
+		if solo != "" and x["da"] != solo:
+			continue
 		var da: String = x["da"]
 		var a: String = x["a"]
 		var f := m.belligerante(m.reg[da][lato])
@@ -1014,11 +1077,137 @@ func _val_carta(m: Motore, lato: String, c: String) -> float:
 			v = 4.0 if m.riserva["sauron" if c == "olog_hai" else "isengard"][1] > 0 else 1.5
 		"ritorno_stregone":
 			v = 1.5
+		"sentieri_sicuri":
+			v = (2.5 + corr * 0.4 if corr > 0 else 0.0) + (3.0 if "lo_avremo" in m.tavolo["om"] or "non_torneremo" in m.tavolo["om"] else 0.0)
+		"conosci_strada":
+			v = 6.5 if not m.comp["comp"].is_empty() and m.pers_stato["smeagol"] in ["attesa", "compagnia"] else -2.0
+			if "non_torneremo" in m.tavolo["om"]:
+				v -= 4.0
+		"tre_anelli":
+			v = 1.0 + 2.2 * mini(2, m.anelli_n.values().filter(func(x): return x != "pl").size())
+		"vento_ovest":
+			v = 3.5
+			for x in m.tavolo["om"]:
+				v = maxf(v, 2.0 + VAL.get(x, 4) * 0.7)
+		"ogni_poco":
+			v = 8.0
+		"arriva_balrog":
+			v = _piano_servitore(m, "balrog_moria")["p"]
+		"sapere_anelli":
+			v = 1.0 + 1.5 * (int(m.in_gioco("elrond")) + int(m.in_gioco("galadriel")) + int(m.narya and "gandalf" in m.comp["comp"]))
+		"porte_chiuse":
+			v = -1.0 if m.in_mordor() else 6.0
+		"capitano_disperazione":
+			v = 4.0
+		"non_torneremo":
+			v = 3.0 + 2.0 * m.sacchetto.count("smeagol")
+		"lunga_battaglia":
+			v = 2.5 + 1.2 * Guerrieri.OM.reduce(func(s, f): return s + m.guerrieri.regioni(f).reduce(func(t, r): return t + (m.guerrieri.n_in(f, r) if m.ha_armata(r, "pl") else 0), 0), 0)
+		"barche", "portati_lontano":
+			v = _val_passo(m) + 0.5
+			if c == "portati_lontano":
+				v -= 1.5
+		"creature_alate":
+			v = 2.2 * mini(m.nz_riserva, m.reg.keys().filter(func(r): return m.ha_armata(r, "om") and m.reg[r]["om"]["nz"] > 0).size())
+		"via_occidentale", "porta_oscura":
+			v = -0.5
+		"pietra_erech", "saruman_vicino":
+			v = 4.0 if m.guerrieri.gioca_f(Dati.carta(c)["faz"]) else 2.0
+		"sentieri_morti":
+			v = 9.0 if not m.guerrieri.gioca_f("morti") else 4.0
+		"spettri_paura":
+			v = _val_marcia_morti(m)
+		"marcia_ent":
+			v = _val_marcia_ent(m)
+		"piombarono":
+			var b := 0
+			for r in m.reg:
+				b = maxi(b, m.reg[r]["om"]["nz"])
+			v = 0.5 + 1.3 * mini(b, m.guerrieri.tot("aquile_f"))
+		"servono_ali":
+			v = maxf(0.5, _piano_separa(m).get("p", 0.0) + 0.5)
+		"unione_forze":
+			v = 2.0
+		"navi_pescaggio":
+			v = 0.5
+			for t in m.guerrieri._porti(4, {}):
+				for x in m.guerrieri._mete_navi(t, 4):
+					var pv: int = Dati.reg(x)["pv"]
+					if pv > 0 and m.reg[x]["ctrl"] == "pl" and m.reg[x]["assedio"] == "":
+						v = maxf(v, 11.0 * pv)
+			for x in m.attacchi("om", false, m.guerrieri._con_corsari):
+				v = maxf(v, _piano_attacco(m, "om", false, x["da"]).get("p", 0.0))
+		"morte_forgoil":
+			v = 0.5
+			for x in m.guerrieri._attacchi_forgoil():
+				v = maxf(v, _piano_attacco(m, "om", false, x["da"]).get("p", 0.0) + 1.5)
+		"cose_malvagie", "figli_ungoliant":
+			var vic: bool = m.guerrieri.regioni("ragni").any(func(r): return r == m.comp["reg"] or m.comp["reg"] in m.guerrieri.mete("ragni", r, 2))
+			v = (7.5 if c == "cose_malvagie" else 6.0) + corr * 0.3 if vic else 1.0
+		"arti_shelob":
+			v = 5.0 if not m.guerrieri.tana_vista else 1.5
+		"presagio":
+			v = 3.0 + corr * 0.3
+		"ombra_dol_guldur":
+			v = 3.5 + 1.2 * mini(5, m.reg["dol_guldur"]["om"]["nz"])
 	if not nel_pericolo and c in ["ricerca_nazgul", "tempo_crudele", "nazgul_colpiscono"]:
 		return -5.0
 	if lato == "pl" and m.reg.is_empty():
 		return 0.0
 	return v
+
+
+## Bersagli dei Morti: l'Armata dell'Ombra migliore raggiungibile, contando che ogni regione costa un Morto.
+func _val_marcia_morti(m: Motore) -> float:
+	var g := m.guerrieri
+	if not g.gioca_f("morti"):
+		return -1.0
+	var n := g.tot("morti")
+	var b := 0.5
+	for r in m.reg:
+		if m.ha_armata(r, "om") and not g.custodita(r):
+			var d := maxi(0, _dist_morti(m, g.dove_morti(), r) - 1)
+			if n - d >= 1:
+				b = maxf(b, _colpo_faz(m, r, n - d))
+	return b
+
+
+func _dist_morti(m: Motore, a: String, b: String) -> int:
+	var d := Dati.dist(a, b)
+	if "porta_oscura" in m.tavolo["pl"] and a == "erech":
+		for x in Guerrieri.OLTRE_MONTI:
+			d = mini(d, 1 + Dati.dist(x, b))
+	return d
+
+
+## Quanto rende attaccare la regione r con k pedine (1,5 colpi l'una).
+func _colpo_faz(m: Motore, r: String, k: int) -> float:
+	var f: Dictionary = m.reg[r]["om"]
+	var u := Forza.unita(f) + Forza.scelte(f)
+	var v := minf(u, 1.5 * k) * 1.7 + (2.0 if m.reg[r]["assedio"] == "pl" else 0.0)
+	if 1.5 * k >= u:
+		v += 2.0 * Forza.unita(f) * 0.3 + 1.5 * f["nz"] + 3.0 * f["pers"].size() + (6.0 if "saruman" in f["pers"] else 0.0)
+	return v + 0.3 * minaccia(m, r, "om") * 0.2
+
+
+func _val_marcia_ent(m: Motore) -> float:
+	var g := m.guerrieri
+	if not g.gioca_f("ent") or g.boschi().is_empty():
+		return -1.0
+	var n := g.n_in("ent", g.boschi()[0])
+	var b := 0.5
+	for r in m.reg:
+		if g.custodita(r):
+			continue
+		var d := 99
+		for e in g.regioni("ent"):
+			d = mini(d, maxi(1, Dati.dist(e, r)))
+		var resto := n - (d - 1)
+		if m.ha_armata(r, "om") and resto >= 1:
+			b = maxf(b, _colpo_faz(m, r, resto))
+		elif r == "orthanc" and m.in_gioco("saruman") and not m.ha_armata(r, "om") and n - d >= 1:
+			b = maxf(b, 14.0)
+	return b
 
 
 ## Valore di un effetto di Combattimento nella situazione della battaglia.
@@ -1093,6 +1282,33 @@ func _val_combat(b: Battaglia, l: String, cb: String) -> float:
 			return 0.9 if Forza.unita(io) >= 7 else 0.1
 		"uccidere":
 			return 0.33 * mini(5, Forza.scelte(io)) + 0.1
+		"re_morti", "sventura":
+			var ff := "morti" if cb == "re_morti" else "ent"
+			return 1.3 if m.guerrieri.tot(ff) >= 2 else 0.5
+		"terrore_morti", "foresta_sorge":
+			return 0.9 if b.att != l and Dati.reg(b.a)["pv"] > 0 and dadi_lui >= 3 else 0.0
+		"alte_arie":
+			return 0.33 * mini(b._comando_nz(), dadi_lui)
+		"vento_raduna":
+			return 0.17 * mini(5, m.guerrieri.regioni("aquile_f").filter(func(r): return Dati.dist(r, b.a) <= 4).reduce(func(t, r): return t + m.guerrieri.n_in("aquile_f", r), 0)) + 0.2
+		"popolo_feroce":
+			return 0.9 if dadi_lui >= 2 else 0.4
+		"vecchio_odio":
+			return 0.25 + 0.17 * m.guerrieri.n_in("dunlandiani", b.reg_ombra()) + 0.33 * mini(5 - dadi_io, m.guerrieri.forza_in_piu(cb, b.reg_ombra()))
+		"rapidita_orribile":
+			return 0.55 if Forza.capitani(lui) > 0 or b._compagni().any(func(p): return m.livello(p) == 1) else 0.1
+		"tele_ombra":
+			return 0.65 if dadi_io > dadi_lui else 0.3
+		"ultimo_colpo":
+			return 1.1
+		"portati_vento":
+			return 0.6 if Forza.unita(io) <= 7 else 0.0
+		"ritirata_ordinata":
+			return 0.55 if dadi_lui >= 3 and (b.att != l or Forza.unita(io) <= 3) else 0.1
+		"paura_padroni":
+			return dadi_io * 0.33 - cl * 0.3 - dadi_lui * 0.17
+		"servo_ombra":
+			return 0.35 if dadi_lui >= 3 else 0.0
 		"grande_schiera":
 			return 1.0 if Forza.unita(io) >= 2 * Forza.unita(lui) else 0.3
 	return 0.2
@@ -1109,7 +1325,8 @@ func _carta_battaglia(m: Motore, l: String, q: Dictionary) -> int:
 	for i in range(1, q["opz"].size()):
 		var c: String = q["opz"][i]["carta"]
 		var v := _val_combat(b, l, Dati.carta(c)["cb"]) * imp
-		v -= 0.05 * maxf(0.0, VAL.get(c, 4) - (1.5 if m.mano[l].size() >= 5 else 0.0))
+		if not Dati.carta(c)["mazzo"].begins_with("cb"):
+			v -= 0.05 * maxf(0.0, VAL.get(c, 4) - (1.5 if m.mano[l].size() >= 5 else 0.0))
 		if v > bp:
 			bp = v
 			best = i
@@ -1245,8 +1462,9 @@ func _rispondi(m: Motore, lato: String, ctx: String, q: Dictionary) -> int:
 		"capitano":
 			return 0 if m.nz_riserva >= 2 and m.comp["passi"] == 0 else 1
 		"muovi_o_attacca":
-			var pa := _piano_attacco(m, "om", true)
-			var pm := _piano_muovi(m, "om", true)
+			var so: String = m.dove(q["pers"]) if q.has("pers") else ""
+			var pa := _piano_attacco(m, "om", so == "", so)
+			var pm := _piano_muovi(m, "om", true, so)
 			if maxf(pa.get("p", 0.0), pm.get("p", 0.0)) < 0.5:
 				return 0
 			var k := "a" if pa.get("p", 0.0) >= pm.get("p", 0.0) else "m"
@@ -1275,6 +1493,105 @@ func _rispondi(m: Motore, lato: String, ctx: String, q: Dictionary) -> int:
 			return 0
 		"corsari":
 			return _max_opz(q, func(o): return Dati.reg(o["reg"])["pv"] * 4.0 - difesa(m, o["reg"], "pl") * 1.2)
+		# --- «I Guerrieri della Terra di Mezzo»
+		"faz_extra", "faz_recluta", "bosco":
+			return _max_opz(q, func(o): return (3.0 if o.get("reg", "dunland") == "dunland" else 0.0) + _pot(m, _bersagli(m), o.get("reg", "north_dunland"), 5.0) * 0.6)
+		"faz_da", "faz_a":
+			return _muovi_faz(m, ctx, q)
+		"faz_quanti":
+			if q.get("perdite", false):
+				return 0
+			if q.get("scopo", "") == "nazgul":
+				return 0
+			if q["faz"] == "ragni" and q.get("a", "") == m.comp["reg"] and q["opz"].size() > 2 and not q.get("segue", false):
+				return q["opz"].size() - 2
+			return 0
+		"faz_carta_buona":
+			return _max_opz(q, func(o): return _val_carta(m, lato, o["carta"]) + VAL.get(o["carta"], 4) * 0.3)
+		"faz_colpisci":
+			return _max_opz(q, func(o): return Guerrieri.OM.reduce(func(s, f): return s + m.guerrieri.n_in(f, o["reg"]), 0))
+		"faz_altra":
+			var i := _max_opz(q, func(o): return _val_carta(m, "pl", o["carta"]) if o.has("carta") else 3.5)
+			return i
+		"faz_sacrifica", "ragno_scarta", "ferma_battaglia", "ultimo_colpo", "vento_porta", "tele_ombra", "morti_avanza":
+			if ctx == "tele_ombra":
+				return _sn(m.guerrieri.n_in("ragni", q["batt"].reg_ombra()) >= 2 or Forza.unita(q["batt"].forza("pl")) <= 2)
+			if ctx == "ferma_battaglia":
+				return _sn(Stima.battaglia(_stat(m, q["batt"].forza("om")), _stat(m, q["batt"].forza("pl")), "campale")["vince"] > 0.55)
+			return 0
+		"morti_ancora":
+			return _sn(m.guerrieri.tot("morti") >= 2 or Forza.unita(m.reg[q["reg"]]["om"]) <= 2)
+		"marcia_morti", "marcia_ent":
+			return _marcia(m, ctx, q)
+		"secondo_bosco":
+			return 1
+		"unione", "cima_fondo":
+			return 0
+		"lunghe_file":
+			return 0
+		"presagio":
+			return _max_opz(q, func(o):
+				var t: Dictionary = Dati.TESSERE[o["tess"]]
+				return -5.0 if t["sp"] in ["pl", "sm"] else (4.0 if t["v"] == 99 else float(t["v"])) + float(t["stop"]) + 0.6 * float(t["riv"]))
+		"fidarsi":
+			return _sn(m.in_mordor() or m.comp["passi"] >= 2)
+		"maesta":
+			return _sn(Dati.reg(q["batt"].a)["pv"] > 0 or Forza.unita(q["batt"].forza("om")) >= 5)
+		"ungoliant_rivela":
+			return _sn(m.comp["corr"] >= 9)
+		"navi":
+			var pa := 0.0
+			for x in m.attacchi("om", false, m.guerrieri._con_corsari):
+				pa = maxf(pa, _piano_attacco(m, "om", false, x["da"]).get("p", 0.0))
+			var vuota := 0.0
+			for t in m.guerrieri._porti(4, {}):
+				for x in m.guerrieri._mete_navi(t, 4):
+					if Dati.reg(x)["pv"] > 0 and m.reg[x]["ctrl"] == "pl":
+						vuota = 11.0 * Dati.reg(x)["pv"]
+			return _indice(q, func(o): return o["k"] == ("a" if pa > vuota else "t"), 0)
+		"navi_da":
+			if m.attacchi("om", false, m.guerrieri._con_corsari).any(func(x): return _piano_attacco(m, "om", false, x["da"]).get("p", 0.0) > 3.0) and q["testo"].contains("attaccare da dove"):
+				return -1
+			return _max_opz(q, func(o): return _peso(m.reg[o["reg"]]["om"]) if m.reg[o["reg"]]["assedio"] == "" else -1.0)
+		"navi_a":
+			return _max_opz(q, func(o):
+				var r: String = o["reg"]
+				var v = _pot(m, _bersagli(m), r, 6.0) + (20.0 * Dati.reg(r)["pv"] if m.reg[r]["ctrl"] == "pl" and m.reg[r]["assedio"] == "" else 0.0)
+				return v + (2.0 if m.reg[r]["assedio"] == "pl" and Forza.unita(m.reg[r]["om"]) < 8 else 0.0))
+		"vento_da":
+			return _max_opz(q, func(o): return _peso(m.reg[o["reg"]]["om"]))
+		# --- «I Signori della Terra di Mezzo»
+		"scegli_narya", "vede_e_sa", "porte_chiuse", "lancia":
+			return 0
+		"dado_speciale":
+			var tolto: bool = m.in_gioco("bianco") if lato == "pl" else m.stregone() != ""
+			return _max_opz(q, func(o):
+				var d: String = o["dado"]
+				var v: float = {"p": 4.0, "r": 3.8, "e": 3.4, "v": 3.0, "b": 2.5, "c": 2.4, "o": 0.0}[Dati.base_dado(d)]
+				return v - (3.0 if tolto and d.ends_with("x") else 0.0))
+		"sapere_da":
+			return _max_opz(q, func(o): return {"v": 2.0, "p": 1.5, "e": 1.0}.get(o["dado"], 0.0))
+		"sapere_a":
+			return _max_opz(q, func(o): return {"r": 2.0, "e": 1.5}.get(o["dado"], 0.0))
+		"quale_anello":
+			var segno := 1.0 if q.get("riprendi", false) else -1.0
+			return _max_opz(q, func(o): return segno * {"vilya": 2.0 * float(m.pers_stato["elrond"] != "morto"), "nenya": 3.0 * float(m.pers_stato["galadriel"] != "morto"), "narya": 1.5 * float(m.narya and m.pers_stato["gandalf"] in ["compagnia", "gioco"])}[o["anello"]])
+		"non_torneremo":
+			return _max_opz(q, func(o): return 5.5 - VAL.get(o["carta"], 4) if o.has("carta") else 0.0)
+		"nenya":
+			return _sn(m.in_mordor() or q["q"].get("succ", 1) >= 2 or q["q"]["orig"] == "balrog")
+		"lo_avremo":
+			var t: Dictionary = Dati.TESSERE[q["tess"]]
+			return _sn(t["v"] <= 1 and not t["stop"])
+		"servo_a":
+			return _max_opz(q, func(o): return (3.0 if m.ha_armata(o["reg"], "om") else 0.0) + _pot(m, _bersagli(m), o["reg"], 4.0) * 0.2)
+		"scarta_nemica":
+			return _max_opz(q, func(o): return VAL.get(o["carta"], 4))
+		"ritirata_ordinata":
+			var b: Battaglia = q["batt"]
+			return _sn(Forza.unita(b.forza("pl")) <= q["colpi"] + 1 or b.att == "om")
+		"servo_ombra":
+			return _max_opz(q, func(o): return float(Dati.pers(o["pers"])["com"]))
 		# --- battaglia
 		"carta_battaglia":
 			return _carta_battaglia(m, lato, q)
@@ -1357,6 +1674,77 @@ func _raduno(m: Motore, q: Dictionary) -> int:
 	return best
 
 
+## Dove volano, navigano o strisciano le Fazioni.
+func _muovi_faz(m: Motore, ctx: String, q: Dictionary) -> int:
+	var f: String = q["faz"]
+	var g := m.guerrieri
+	var val: Callable
+	match q["scopo"]:
+		"nazgul":
+			val = func(r): return 3.0 * m.reg[r]["om"]["nz"]
+		"compagnia":
+			val = func(r): return 0.0 if m.in_mordor() else 9.0 - Dati.dist(r, m.comp["reg"]) - (0.7 * g.n_in(f, r) if r == m.comp["reg"] else 0.0)
+		"costa":
+			val = func(r): return (3.0 if m.ha_armata(r, "om") else 0.0) + (3.0 if m.reg[r]["assedio"] == "pl" else 0.0) + _pot(m, _bersagli(m), r, 4.0) * 0.3
+		"rohan":
+			val = func(r): return (4.0 if m.ha_armata(r, "om") else 0.0) + (3.0 if m.reg[r]["assedio"] == "pl" else 0.0) - 0.8 * mini(Dati.dist(r, "helms_deep"), Dati.dist(r, "edoras"))
+		_:
+			return -1 if ctx == "faz_da" else 0
+	if q["scopo"] == "nazgul":
+		# tutte insieme sul gruppo più numeroso di Nazgûl
+		var best := ""
+		for r in m.reg:
+			if not g.custodita(r) and m.reg[r]["om"]["nz"] > 0 and (best == "" or m.reg[r]["om"]["nz"] > m.reg[best]["om"]["nz"]):
+				best = r
+		if best == "":
+			return -1 if ctx == "faz_da" else 0
+		if ctx == "faz_a":
+			return maxi(0, _indice(q, func(o): return o["reg"] == best, 0))
+		return _indice(q, func(o): return o["reg"] != best, -1)
+	if ctx == "faz_a":
+		return _max_opz(q, func(o): return val.call(o["reg"]))
+	for i in q["opz"].size():
+		var da: String = q["opz"][i]["reg"]
+		var ora: float = val.call(da)
+		if q["scopo"] == "costa" and da != "umbar" and m.ha_armata(da, "om"):
+			continue
+		if g.mete(f, da, q["passi"]).any(func(r): return val.call(r) > ora + 0.5):
+			return i
+	return -1
+
+
+func _marcia(m: Motore, ctx: String, q: Dictionary) -> int:
+	var g := m.guerrieri
+	var morti: bool = ctx == "marcia_morti"
+	var n := g.tot("morti") if morti else g.n_in("ent", q["bosco"])
+	var att := 0
+	var va := 2.5
+	for i in q["opz"].size():
+		if q["opz"][i]["k"] == "a":
+			var v := _colpo_faz(m, q["opz"][i]["reg"], n)
+			if v > va:
+				va = v
+				att = i
+	# se conviene, avvicinarsi a un bersaglio migliore
+	var muo := 0
+	var vm := va + 1.5
+	for i in q["opz"].size():
+		if q["opz"][i]["k"] == "m":
+			var r: String = q["opz"][i]["reg"]
+			if not morti and r == "orthanc" and m.in_gioco("saruman"):
+				return i
+			for x in Dati.vicini(r) + [r]:
+				if m.ha_armata(x, "om") and not g.custodita(x) and n >= 3:
+					var v := _colpo_faz(m, x, n - 1)
+					if v > vm:
+						vm = v
+						muo = i
+				elif not morti and x == "orthanc" and m.in_gioco("saruman") and not m.ha_armata(x, "om") and n >= 3:
+					vm = 14.0
+					muo = i
+	return muo if muo > 0 else att
+
+
 func _dadi_caccia(m: Motore, q: Dictionary) -> int:
 	var n := 1
 	var corr: int = m.comp["corr"]
@@ -1373,7 +1761,8 @@ func _dadi_caccia(m: Motore, q: Dictionary) -> int:
 			n = 1
 		if m.turno == 1:
 			n = 1
-	n += int(pesi.get("caccia", 0))
+	# con le espansioni la Compagnia corre di più: la Caccia deve essere più fitta
+	n += int(pesi.get("caccia", 0)) + int(m.opz["lome"] or m.opz["wome"]) + int(m.opz["lome"] and not m.opz["wome"] and corr >= 4)
 	return _max_opz(q, func(o): return -absf(o["n"] - n))
 
 
@@ -1423,6 +1812,10 @@ func _truppe(m: Motore, lato: String, ctx: String, q: Dictionary) -> int:
 				return -1
 			var g := _mobile(m, f, lato, b.da, mini(tieni, Forza.unita(f) - 1))
 			return _cod(vv, g) if Forza.unita(g) > 0 else tutto
+		"navi_truppe":
+			return _cod(vv, _solo(Forza.decodifica(vv, tutto), q["max_u"]))
+		"vento_truppe":
+			return _cod(vv, _solo(Forza.decodifica(vv, tutto), q["max"]))
 		"compagni_chi", "nazgul_chi":
 			return tutto
 		"chi_separa":
@@ -1444,3 +1837,12 @@ func _truppe(m: Motore, lato: String, ctx: String, q: Dictionary) -> int:
 				n -= k
 			return Forza.codifica(vv, s)
 	return tutto
+
+
+## Al massimo n unità di un'Armata, Scelte per prime, con tutti i capi.
+func _solo(f: Dictionary, n: int) -> Dictionary:
+	for t in 2:
+		for k in f["u"].keys():
+			while Forza.unita(f) > n and f["u"].has(k) and f["u"][k][t] > 0:
+				Forza.aggiungi(f, k, t, -1)
+	return f

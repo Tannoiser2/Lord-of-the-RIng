@@ -18,7 +18,7 @@ var _griglia: Control
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	Dati.carte()
-	_sez = TestiGuida.sezioni()
+	_sez = TestiGuida.sezioni() + TestiEspansioni.sezioni()
 	for x in _sez:
 		if x.has("carte"):
 			x["p"] = TestiGuida.pagine_carte(x["carte"])
@@ -40,9 +40,9 @@ func _ready() -> void:
 	ind.add_child(iv)
 	iv.add_child(UI.titolo("Regole", 38))
 	for i in _sez.size():
-		var b := UI.bottone(_sez[i]["t"], 21, "neutro")
+		var b := UI.bottone(_sez[i]["t"], 20, "neutro")
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(300, 38)
+		b.custom_minimum_size = Vector2(300, 34)
 		b.pressed.connect(func(): vai(i, 0))
 		iv.add_child(b)
 		_bott.append(b)

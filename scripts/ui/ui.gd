@@ -45,8 +45,13 @@ static func carta(id: String) -> Texture2D:
 	return tex("res://assets/carte/%s.webp" % id)
 
 
+## Nome del file della figura di un personaggio.
+static func figura(id: String) -> String:
+	return {"balrog_moria": "balrog"}.get(id, id)
+
+
 static func pedina(id: String) -> Texture2D:
-	return tex("res://assets/pedine/%s.webp" % id)
+	return tex("res://assets/pedine/%s.webp" % figura(id))
 
 
 static func segno(id: String) -> Texture2D:
@@ -54,6 +59,8 @@ static func segno(id: String) -> Texture2D:
 
 
 static func dado(lato: String, d: String) -> Texture2D:
+	if ":" in d:
+		return tex("res://assets/dadi/%s.webp" % d.replace(":", "_"))
 	return tex("res://assets/dadi/%s_%s.webp" % [lato, d])
 
 

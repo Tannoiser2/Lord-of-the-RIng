@@ -6,7 +6,8 @@ func aspetta(s): await create_timer(s).timeout
 func _via():
 	mn = load("res://scenes/Main.tscn").instantiate(); root.add_child(mn); await aspetta(0.4)
 	var host := OS.get_environment("PL_ROLE") == "host"; var cf := OS.get_environment("PL_CODEFILE")
-	var me = mn.corrente; me.ritmo = 0.0; me._online(); me._nome.text = "Stefano" if host else "Ospite"
+	var me = mn.corrente; me.ritmo = 0.0; if OS.get_environment("PL_ESP") == "1" and host: me.espansioni = {"lome": true, "wome": true}
+	me._online(); me._nome.text = "Stefano" if host else "Ospite"
 	var c := ""
 	if host:
 		me._crea()

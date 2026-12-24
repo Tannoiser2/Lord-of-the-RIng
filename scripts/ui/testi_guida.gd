@@ -375,10 +375,15 @@ static func pagine_carte(gruppi: Array) -> Array:
 	for g in gruppi:
 		if g == "personaggi":
 			for x in Dati._carte["personaggi"]:
-				cc.append(x["id"])
+				if x["set"] == "base":
+					cc.append(x["id"])
+		elif g.begins_with("set:"):
+			for x in Dati._carte["personaggi"] + Dati.carte():
+				if x["set"] == g.substr(4):
+					cc.append(x["id"])
 		else:
 			for x in Dati.carte():
-				if x["mazzo"] == g:
+				if x["mazzo"] == g and x["set"] == "base":
 					cc.append(x["id"])
 	var out := []
 	for i in range(0, cc.size(), 12):

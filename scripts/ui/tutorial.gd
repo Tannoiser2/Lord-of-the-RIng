@@ -40,6 +40,23 @@ const CTX := {
 	"anello_da": ["Un Anello Elfico", "Cambia un dado in un altro risultato, una volta per turno. Poi però l'Anello passa all'Ombra, che potrà usarlo una volta."],
 }
 
+## Passi in più della visita quando si gioca con le espansioni.
+const VISITA_ESP := {
+	"lome": ["I Signori della Terra di Mezzo", "Con questa espansione [b]Elrond[/b] e [b]Galadriel[/b] possono entrare in gioco con un dado Reclutamento e portarti un [b]dado speciale[/b]. L'Ombra ha il [b]Balrog[/b], [b]Gothmog[/b] e un Re Stregone che arriva molto prima.\nI tre Anelli hanno un nome: oltre a cambiare un dado, ognuno ha un'abilità del suo Custode. Nella Caccia può uscire [b]Sméagol[/b]: non fa danno e diventa la tua Guida.", ""],
+	"wome": ["I Guerrieri della Terra di Mezzo", "Peschi anche da un [b]terzo mazzo[/b], quello delle Fazioni (quattro carte al massimo, a parte dalle altre sei). Le tue Fazioni sono gli [b]Ent[/b], le [b]Aquile[/b] e i [b]Morti di Dunclivo[/b]; quelle dell'Ombra i Corsari, i Dunlandiani e i Ragni.\nQuando la prima entra in gioco tiri un [b]dado Fazione[/b] in più. Le pedine non sono unità: agiscono con le carte, e in battaglia si possono chiamare al posto di una carta.", ""],
+}
+
+const CTX_ESP := {
+	"scegli_narya": ["Quale Gandalf?", "Il [b]Custode di Narya[/b] ti dà un dado speciale quando è la Guida e nel turno prima hai mosso la Compagnia. Il [b]Grigio Pellegrino[/b] ti fa pescare quando giochi una carta con un dado Evento. Per cominciare va bene Narya."],
+	"dado_speciale": ["I dadi speciali", "Ne puoi tenere uno solo per turno. Se è uscito un [b]Occhio[/b] sei obbligato a sceglierlo: finisce nella Caccia. La [b]stella[/b] conta solo se Gandalf il Bianco è in gioco: in quel caso perderesti il dado per sempre."],
+	"quale_anello": ["Quale Anello spendere?", "L'Anello che usi passa all'Ombra e la sua abilità non c'è più. Tieni [b]Nenya[/b] se hai o avrai Galadriel, [b]Vilya[/b] se hai Elrond, [b]Narya[/b] se Gandalf andrà in una Città da svegliare."],
+	"nenya": ["Nenya", "È uscito un Occhio. L'Anello di Galadriel lo annulla e lo toglie dal gioco per sempre. A Mordor vale quasi sempre la pena."],
+	"marcia_ent": ["La marcia degli Ent", "Ogni attacco elimina un Ent e tira tre dadi (colpisci con 4 o più). Se svuoti [b]Orthanc[/b], Saruman è eliminato. Se finisci gli Ent di Fangorn la Fazione sparisce."],
+	"marcia_morti": ["L'Armata dei Morti", "Ogni regione percorsa e ogni attacco costano un Morto. Dopo il primo attacco non ti muovi più. Alla fine l'Armata nemica colpita deve ritirarsi."],
+	"faz_da": ["Muovere una Fazione", "Scegli da dove partono le pedine e poi dove vanno. Ogni pedina si muove una volta sola; premi Indietro quando hai finito."],
+	"faz_altra": ["Un'altra carta Fazione", "Puoi giocare subito un'altra carta senza spendere dadi, oppure rimettere nel mazzo quelle già usate di questa Fazione."],
+}
+
 const EV := {
 	"tiro_caccia": ["Il tiro di Caccia", "La Compagnia si è mossa e l'Ombra tira un dado per ogni suo dado nella Caccia. Serve un [b]6[/b]; ogni movimento già fatto nel turno aggiunge 1. Può anche ritirare qualche dado se ha Nazgûl, Armate o una Roccaforte dove si trovano i Portatori."],
 	"tessera": ["Una tessera Caccia", "L'Ombra ha trovato una traccia. Il [b]numero[/b] è il danno; l'[b]Occhio[/b] vale quanti sono i successi. Se in basso c'è l'icona con i due segnalini, la Compagnia è anche rivelata."],
@@ -144,11 +161,15 @@ func avviso(tipo: String, d: Dictionary) -> void:
 	if tipo == "inizio":
 		await get_tree().process_frame
 		vista.scatta()
-		for i in VISITA.size():
-			var x: Array = VISITA[i]
+		var visita := VISITA.duplicate()
+		for e in ["wome", "lome"]:
+			if vista.m.opz[e]:
+				visita.insert(visita.size() - 1, VISITA_ESP[e])
+		for i in visita.size():
+			var x: Array = visita[i]
 			_mira = _rett(x[2]) if x[2] != "" else Rect2()
 			queue_redraw()
-			if not await _riquadro(x[0], x[1], true, "Avanti" if i < VISITA.size() - 1 else "Comincia", i < VISITA.size() - 1):
+			if not await _riquadro(x[0], x[1], true, "Avanti" if i < visita.size() - 1 else "Comincia", i < visita.size() - 1):
 				break
 		_mira = Rect2()
 		queue_redraw()
@@ -164,6 +185,7 @@ func richiesta(_lato: String, req: Dictionary) -> void:
 	var c: String = req["ctx"]
 	if _box != null and is_instance_valid(_box):
 		_box.queue_free()
-	if CTX.has(c) and not _visti.has(c):
+	var testi: Array = CTX.get(c, CTX_ESP.get(c, []))
+	if not testi.is_empty() and not _visti.has(c):
 		_visti[c] = true
-		_riquadro(CTX[c][0], CTX[c][1] + "\n[b]Consiglio:[/b] " + vista.consiglio(), false)
+		_riquadro(testi[0], testi[1] + "\n[b]Consiglio:[/b] " + vista.consiglio(), false)

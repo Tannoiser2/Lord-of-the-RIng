@@ -4,7 +4,7 @@ func _init(): process_frame.connect(_v, CONNECT_ONE_SHOT)
 func _v():
 	var a := OS.get_cmdline_user_args(); var se := int(a[0]) if a.size() > 0 else 3
 	var mn = load("res://scenes/Main.tscn").instantiate(); root.add_child(mn); await process_frame
-	mn.gioca({"pl": "persona" if "pl" in a or not "om" in a else "ia", "om": "persona" if "om" in a else "ia", "seme": se, "ritmo": 0.02 if "anim" in a else 0.0, "vista3d": "3d" in a, "tutorial": "tut" in a})
+	mn.gioca({"pl": "persona" if "pl" in a or not "om" in a else "ia", "om": "persona" if "om" in a else "ia", "seme": se, "ritmo": 0.02 if "anim" in a else 0.0, "vista3d": "3d" in a, "tutorial": "tut" in a, "opz": {"lome": "lome" in a, "wome": "wome" in a}})
 	var g = mn.corrente; var ia := {"pl": IA.new(), "om": IA.new()}; var n := 0; var ferma := 0; var ctx := {}
 	while g.m == null or g.m.vincitore == "":
 		await process_frame

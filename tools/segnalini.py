@@ -60,3 +60,20 @@ for n,k in N.items():
 print('mancano',man,len(N))
 L=Image.open([f for f in glob.glob('/home/claude/tts/Mods/Images/*') if '7FD9AECCFB41' in f][0]).convert('RGB').resize((1024,782));L.save(A+'tavolo/legno.webp',quality=82)
 W.save('/home/claude/work/v.jpg')
+# ---------- espansioni: dadi speciali (facce originali) e tessera Sméagol ----------
+DS={'Vilya Action Die':('vilya',['ox','c','ex','r','c','v']),'Nenya Action Die':('nenya',['ox','c','px','r','c','v']),'Narya Action Die':('narya',['p','o','e','r','c','v']),
+ 'Balrog Die':('balrog',['ox','b','px','r','b','c']),'Gothmog Die':('gothmog',['ox','e','ex','r','r','c']),
+ 'Free Peoples Faction Die':('fazpl',['r','r','pr','gp','gp','gr']),'Shadow Faction Die':('fazom',['gr','o','w','pr','r','gp'])}
+def speciali():
+    for k,(n,ff) in DS.items():
+        im=Image.open(O['('+k+')']).convert('RGB')
+        for i,f in enumerate(ff):
+            cx=(82,254,426)[i%3];cy=(90,256)[i//3]
+            c=im.crop((cx-80,cy-80,cx+80,cy+80));c=tondo(c.resize((160,160)),26);d=ImageDraw.Draw(c)
+            d.rounded_rectangle((2,2,157,157),24,outline=(255,255,255,90) if n[0] in 'bgf' else (90,90,110,160),width=3);S(c,f'dadi/{n}_{f}',92)
+    im=Image.open(O['Sméagol Hunt Tile']).convert('RGB').crop((271,271,489,489)).rotate(-90);S(tondo(im.resize((192,192))),'segnalini/t_smeagol')
+speciali()
+for n,k in {'pl_f':'Free Peoples Faction','om_f':'Shadow Faction'}.items():
+    u=[loc(u) for u,v in B.items() if v.startswith(k)]
+    if u:im=Image.open(u[0]).convert('RGB').resize((906,1638)).crop((28,28,878,1610)).resize((280,521),Image.LANCZOS);S(tondo(im,16),'dorsi/'+n)
+    else:print('manca dorso',n)

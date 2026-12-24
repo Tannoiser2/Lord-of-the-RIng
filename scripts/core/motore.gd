@@ -14,6 +14,16 @@ var copione: Array = []         # risposte da ripetere (ripresa di una partita s
 var mosse: Array = []           # tutte le risposte date
 var diario: Array = []
 var eventi: Eventi
+var signori: Signori            # regole dell'espansione «I Signori della Terra di Mezzo»
+var guerrieri: Guerrieri         # regole dell'espansione «I Guerrieri della Terra di Mezzo»
+var opz := {"lome": false, "wome": false}   # espansioni in gioco
+var speciali := {"pl": "", "om": ""}        # dado speciale scelto nel turno
+var dadi_tolti: Array = []                  # dadi speciali tolti dal gioco
+var anelli_n := {"vilya": "pl", "nenya": "pl", "narya": "pl"}   # dove si trova ogni Anello: pl, om, fuori
+var balrog_attivo := false
+var narya := false                          # Gandalf è il Custode di Narya
+var stregone_cambiato := false
+var vilya_ora := false                      # il prossimo dado usato resta disponibile (Anello Vilya)
 
 var reg := {}                   # regione -> {pl, om, ctrl, assedio}
 var riserva := {}
@@ -51,12 +61,15 @@ var osserva := Callable()       # facoltativa: riceve tutti gli avvisi, anche du
 
 func _init() -> void:
 	eventi = Eventi.new(self)
+	signori = Signori.new(self)
+	guerrieri = Guerrieri.new(self)
 
 
 # ---------- preparazione ----------
 
-func prepara(p_seme: int) -> void:
+func prepara(p_seme: int, p_opz := {}) -> void:
 	seme = p_seme
+	opz = {"lome": bool(p_opz.get("lome", false)), "wome": bool(p_opz.get("wome", false))}
 	gen.seed = seme
 	for r in Dati.regioni():
 		var d := Dati.reg(r)
@@ -78,18 +91,35 @@ func prepara(p_seme: int) -> void:
 		caduti[n] = [0, 0, 0]
 		pol[n] = Dati.POLITICA[n]
 		attiva[n] = n == "elfi" or n in Dati.NAZ_OM
-	comp = {"reg": "rivendell", "passi": 0, "riv": false, "mordor": -1, "corr": 0, "comp": Dati.COMPAGNI.duplicate(), "guida": "gandalf"}
+	comp = {"reg": "rivendell", "passi": 0, "riv": false, "mordor": -1, "corr": 0, "comp": Dati.COMPAGNI.duplicate(), "guida": "gandalf", "mare": false}
 	for p in ["bianco", "aragorn", "saruman", "re_stregone", "bocca"]:
 		pers_stato[p] = "attesa"
 	for c in Dati.COMPAGNI:
 		pers_stato[c] = "compagnia"
 	for m in ["pl_p", "pl_s", "om_p", "om_s"]:
 		mazzi[m] = []
+	if opz["wome"]:
+		mazzi["pl_f"] = []
+		mazzi["om_f"] = []
+		pers_stato["barbalbero"] = "attesa"
 	for c in Dati.carte():
-		mazzi[c["mazzo"]].append(c["id"])
+		if c["mazzo"] in mazzi and carta_usata(c):
+			for k in int(c.get("copie", 1)):
+				mazzi[c["mazzo"]].append(c["id"])
 	for m in mazzi:
 		mescola(mazzi[m])
 	sacchetto = Dati.SACCHETTO.duplicate()
+	if opz["lome"]:
+		sacchetto.append_array(["smeagol", "smeagol"])
+		for p in ["elrond", "galadriel", "smeagol", "balrog_moria", "gothmog", "numenoreano", "re_angmar"]:
+			pers_stato[p] = "attesa"
+
+
+## La carta fa parte della partita, con le espansioni scelte?
+func carta_usata(c: Dictionary) -> bool:
+	if c["set"] != "base":
+		return opz[c["set"]] and c["id"] != "lo_avremo"
+	return not (opz["lome"] and c["id"] == "balrog") and not (opz["wome"] and c["id"] in Guerrieri.TOLTE)
 
 
 func mescola(a: Array) -> void:
@@ -197,6 +227,8 @@ func dove(p: String) -> String:
 	for r in reg:
 		if p in reg[r]["pl"]["pers"] or p in reg[r]["om"]["pers"]:
 			return r
+	if p in guerrieri.faz["morti"]["pers"]:
+		return guerrieri.dove_morti()
 	return ""
 
 
@@ -264,12 +296,20 @@ func punti(lato: String) -> int:
 	return n
 
 
+## Il Re Stregone in gioco (una delle due versioni), o "".
+func stregone() -> String:
+	for p in Dati.STREGONI:
+		if in_gioco(p):
+			return p
+	return ""
+
+
 func sar_ok() -> bool:
 	return in_gioco("saruman")
 
 
 func ha_capo(fz: Dictionary) -> bool:
-	return Forza.ha_capo(fz, sar_ok())
+	return Forza.ha_capo(fz, sar_ok()) or (balrog_attivo and "balrog_moria" in fz["pers"])
 
 
 ## Parte di una forza che può combattere (unità di Nazioni in guerra, con capitani e personaggi).
@@ -285,7 +325,22 @@ func belligerante(fz: Dictionary) -> Dictionary:
 
 
 func livello(p: String) -> int:
+	if p == "barbalbero":
+		return 2 if guerrieri.ent_marciato else 0
+	if p == "balrog_moria":
+		return 2 if balrog_attivo else 0
+	if p == "smeagol":
+		var l := 0
+		for c in comp["comp"]:
+			if c != "smeagol":
+				l = maxi(l, int(Dati.pers(c)["liv"]))
+		return l
 	return int(Dati.pers(p)["liv"])
+
+
+## Livello ai fini delle carte Combattimento.
+func livello_cb(p: String) -> int:
+	return 3 if p in ["elrond", "galadriel"] else livello(p)
 
 
 func nome_p(p: String) -> String:
@@ -331,6 +386,8 @@ func tipo_carta(id: String) -> String:
 
 func pesca(lato: String, mazzo: String, n := 1) -> void:
 	for i in n:
+		if mazzi[mazzo].is_empty() and mazzo.ends_with("_f"):
+			guerrieri._rimescola(lato, guerrieri._scartate(lato))
 		if mazzi[mazzo].is_empty():
 			continue
 		var c: String = mazzi[mazzo].pop_back()
@@ -339,14 +396,17 @@ func pesca(lato: String, mazzo: String, n := 1) -> void:
 
 
 func limite_mano(lato: String) -> void:
-	while mano[lato].size() > 6:
-		var o := []
-		for c in mano[lato]:
-			o.append({"t": Dati.carta(c)["nome"], "carta": c})
-		var i := await chiedi(lato, {"ctx": "scarta_eccesso", "titolo": "Troppe carte", "testo": "Hai più di sei carte: scegli quella da scartare.", "opz": o})
-		var c: String = mano[lato][i]
-		mano[lato].remove_at(i)
-		scarti[lato].append(c)
+	for faz in ([false, true] if opz["wome"] else [false]):
+		while true:
+			var cc = mano[lato].filter(func(c): return Dati.carta(c)["mazzo"].ends_with("_f") == faz)
+			if cc.size() <= (4 if faz else 6):
+				break
+			var o := []
+			for c in cc:
+				o.append({"t": Dati.carta(c)["nome"], "carta": c})
+			var i := await chiedi(lato, {"ctx": "scarta_eccesso", "titolo": "Troppe carte", "testo": "Hai più di %s: scegli quella da scartare." % ("quattro carte Fazione" if faz else "sei carte"), "opz": o})
+			mano[lato].erase(cc[i])
+			scarti[lato].append(cc[i])
 
 
 func scarta_mano(lato: String, id: String) -> void:
@@ -373,6 +433,8 @@ func controlla_tavolo() -> void:
 		var r := dove("aragorn")
 		if r == "" or not ha_armata(r, "pl") or Dati.reg(r)["naz"] in Dati.NAZ_PL:
 			scarta_tavolo("pl", "ultima_battaglia")
+	if opz["wome"]:
+		guerrieri.controlla()
 	if not sar_ok():
 		scarta_tavolo("om", "vermilinguo")
 		scarta_tavolo("om", "palantir")
@@ -423,6 +485,9 @@ func _perdi(naz: String, tipo: int) -> void:
 func limite_unita(r: String, lato: String) -> void:
 	var fz: Dictionary = reg[r][lato]
 	var mx := 5 if reg[r]["assedio"] == lato else 10
+	if opz["wome"] and lato == "om" and "enormi" in tavolo["om"]:
+		while Forza.unita(fz) > 0 and Forza.unita(fz) + guerrieri.n_in("ragni", r) > mx and guerrieri.n_in("ragni", r) > 0:
+			guerrieri.togli("ragni", r)
 	while Forza.unita(fz) > mx:
 		var o := []
 		var vv := []
@@ -443,6 +508,7 @@ func elimina_pers(p: String) -> void:
 	if r != "":
 		reg[r]["pl"]["pers"].erase(p)
 		reg[r]["om"]["pers"].erase(p)
+		guerrieri.faz["morti"]["pers"].erase(p)
 	pers_stato[p] = "morto"
 	nota("%s è eliminato." % nome_p(p), "om" if Dati.pers(p)["lato"] == "pl" else "pl")
 	controlla_tavolo()
@@ -495,6 +561,10 @@ func conquista(r: String, lato: String) -> void:
 			attiva_naz(n, "entrata")
 		avanza(n, "conquista")
 	await mostra("conquista", {"reg": r, "lato": lato})
+	if lato == "om":
+		for x in [["rivendell", "elrond"], ["lorien", "galadriel"]]:
+			if r == x[0] and in_gioco(x[1]):
+				elimina_pers(x[1])
 
 
 ## Un'Armata entra in una regione: attivazione della Nazione e conquista dell'Insediamento.
@@ -522,6 +592,8 @@ func compagno_arriva(p: String, r: String) -> void:
 
 func gioca() -> void:
 	await mostra("inizio")
+	if opz["lome"]:
+		narya = await conferma("pl", "scegli_narya", "Quale Gandalf?", "Con «I Signori della Terra di Mezzo» puoi scegliere Gandalf il Grigio, Custode di Narya: se è la Guida aggiunge il dado Narya, ma non fa più pescare quando giochi una carta con un dado Evento.", "Custode di Narya", "Il Grigio Pellegrino")
 	while vincitore == "" and not interrotto:
 		await _turno()
 	if not interrotto:
@@ -543,7 +615,7 @@ func finita() -> bool:
 func _dadi_disponibili(lato: String) -> int:
 	if lato == "pl":
 		return mini(6, 4 + int(in_gioco("aragorn")) + int(in_gioco("bianco")))
-	return mini(10, 7 + int(in_gioco("saruman")) + int(in_gioco("re_stregone")) + int(in_gioco("bocca")))
+	return mini(10, 7 + int(in_gioco("saruman")) + int(stregone() != "") + int(in_gioco("bocca")) + int(in_gioco("numenoreano")))
 
 
 func _turno() -> void:
@@ -552,9 +624,12 @@ func _turno() -> void:
 	# 1. dadi e carte
 	fase = "pesca"
 	var minimo := 1 if caccia["pl"] > 0 else 0
+	var pronti := signori.dadi_pronti(caccia["pl"]) if opz["lome"] else {"pl": [], "om": []}
 	caccia = {"om": 0, "pl": 0}
 	anello_usato = {"pl": false, "om": false}
 	bocca_usata = false
+	if opz["wome"]:
+		guerrieri.prepara_dadi()
 	mossa_mordor = false
 	dadi = {"pl": [], "om": []}
 	for l in ["pl", "om"]:
@@ -563,6 +638,8 @@ func _turno() -> void:
 	for l in ["pl", "om"]:
 		await pesca(l, l + "_p")
 		await pesca(l, l + "_s")
+		if opz["wome"]:
+			await pesca(l, l + "_f")
 		await limite_mano(l)
 	# 2. Compagnia
 	fase = "compagnia"
@@ -592,8 +669,14 @@ func _turno() -> void:
 			dadi["om"].append(x)
 	dadi["pl"].sort()
 	dadi["om"].sort()
+	if opz["lome"]:
+		await signori.tira_speciali(pronti)
+	if opz["wome"]:
+		guerrieri.tira_dadi()
 	nota("Caccia: %d %s nel riquadro." % [caccia["om"], "dado" if caccia["om"] == 1 else "dadi"], "om")
 	await mostra("tiro", {})
+	if opz["lome"]:
+		await signori.sapere_anelli(pronti)
 	# 5. azioni
 	fase = "azioni"
 	await mostra("fase", {"f": fase})
@@ -632,14 +715,15 @@ func corruzione(n: int, causa := "") -> void:
 
 ## Regioni raggiungibili dalla Compagnia entro i passi fatti: regione -> {passi, rocc: Roccaforti dell'Ombra toccate, moria}
 func percorsi_compagnia(passi: int) -> Dictionary:
+	var qui: String = "mare" if comp["mare"] else comp["reg"]
 	var peso := func(r: String) -> int:
-		return int(Dati.reg(r)["ins"] == "roccaforte" and reg[r]["ctrl"] == "om") * 10 + int(r == "moria")
-	var best := {comp["reg"]: {"c": peso.call(comp["reg"]), "via": [comp["reg"]]}}
-	var fr := {comp["reg"]: best[comp["reg"]]}
+		return int(Dati.reg(r)["ins"] == "roccaforte" and reg[r]["ctrl"] == "om") * 10 + int(r == (dove("balrog_moria") if opz["lome"] else "moria"))
+	var best := {qui: {"c": peso.call(qui), "via": [qui]}}
+	var fr := {qui: best[qui]}
 	for k in passi:
 		var nx := {}
 		for r in fr:
-			for v in Dati.vicini(r):
+			for v in _vicini_comp(r):
 				var c: int = fr[r]["c"] + peso.call(v)
 				if (not best.has(v) or c < best[v]["c"]) and (not nx.has(v) or c < nx[v]["c"]):
 					nx[v] = {"c": c, "via": fr[r]["via"] + [v]}
@@ -647,6 +731,26 @@ func percorsi_compagnia(passi: int) -> Dictionary:
 			best[v] = nx[v]
 		fr = nx
 	return best
+
+
+## Adiacenze della Compagnia: «La via occidentale» unisce i Porti Grigi e le coste di Gondor.
+func _vicini_comp(r: String) -> Array:
+	if not "via_occidentale" in tavolo["pl"]:
+		return Dati.vicini(r)
+	var coste := reg.keys().filter(func(x): return Dati.reg(x)["costa"] and Dati.reg(x)["naz"] == "gondor")
+	if r == "mare":
+		return ["grey_havens"] + coste
+	return Dati.vicini(r) + (["mare"] if r == "grey_havens" or r in coste else [])
+
+
+## «In mare»: l'Ombra non può pescare tessere Caccia.
+func in_mare() -> bool:
+	return "via_occidentale" in tavolo["pl"] and not in_mordor() and comp["passi"] <= 1 and (comp["mare"] or comp["reg"] == "grey_havens")
+
+
+func _luogo(r: String) -> void:
+	comp["mare"] = r == "mare"
+	comp["reg"] = "grey_havens" if r == "mare" else r
 
 
 func _citta_pl(r: String) -> bool:
@@ -661,9 +765,9 @@ func _fase_compagnia() -> void:
 			var rr: Array = perc.keys()
 			rr.sort()
 			var serve: bool = comp["corr"] > 0 or not attiva.get(Dati.reg(comp["reg"])["naz"], true)
-			if comp["passi"] > 0 or (_citta_pl(comp["reg"]) and serve):
+			if comp["passi"] > 0 or (_citta_pl(comp["reg"]) and serve and not comp["mare"]):
 				for r in rr:
-					o.append({"t": "Dichiara a " + Dati.nome(r), "reg": r})
+					o.append({"t": "Dichiara a " + Dati.nome(r), "reg": r} if r != "mare" else {"t": "Dichiara in mare aperto (La via occidentale)", "mare": true})
 			if o.size() > 1:
 				var i := await chiedi("pl", {"ctx": "dichiara", "titolo": "Fase della Compagnia", "testo": "La Compagnia ha fatto %d %s da %s. Vuoi dichiararne la posizione? In una Città o Roccaforte amica cura un punto Corruzione e attiva la Nazione." % [comp["passi"], "passo" if comp["passi"] == 1 else "passi", Dati.nome(comp["reg"])], "opz": o})
 				if i > 0:
@@ -677,7 +781,7 @@ func _fase_compagnia() -> void:
 
 
 func dichiara(r: String, via: Array) -> void:
-	comp["reg"] = r
+	_luogo(r)
 	comp["passi"] = 0
 	nota("La Compagnia si dichiara a %s." % Dati.nome(r), "pl")
 	await mostra("compagnia", {"via": via, "riv": false})
@@ -689,6 +793,8 @@ func dichiara(r: String, via: Array) -> void:
 		scarta_tavolo("om", "dolore_fatica")
 		if comp["corr"] > 0:
 			await corruzione(-1, "Riposo a " + Dati.nome(r))
+	if opz["lome"]:
+		await signori.dopo_dichiarazione(r, salva)
 	await _balrog(via, salva)
 
 
@@ -697,6 +803,8 @@ func _balrog(via: Array, salva: bool) -> void:
 		if await conferma("om", "balrog", "Il Balrog di Moria", "La Compagnia ha attraversato Moria: vuoi scartare «Il Balrog di Moria» per pescare una tessera Caccia?", "Risveglia il Balrog", "Aspetta"):
 			scarta_tavolo("om", "balrog")
 			await tessera({"orig": "evento", "no_riv": salva})
+	if opz["lome"]:
+		await signori.fuoco_ombra(via)
 
 
 func entra_mordor() -> void:
@@ -715,10 +823,17 @@ func entra_mordor() -> void:
 
 
 func scegli_guida(facoltativo := false) -> void:
+	if "smeagol" in comp["comp"]:
+		if comp["comp"].size() > 1:
+			comp["guida"] = "smeagol"
+			return
+		comp["comp"].erase("smeagol")
+		pers_stato["smeagol"] = "sostituito"
 	if comp["comp"].is_empty():
 		if comp["guida"] != "gollum":
 			comp["guida"] = "gollum"
 			nota("I Portatori dell'Anello sono soli: Gollum diventa la Guida.", "pl")
+			scarta_tavolo("om", "capitano_disperazione")
 		return
 	var mx := 0
 	for c in comp["comp"]:
@@ -763,7 +878,9 @@ func muovi_compagnia(con_dado: bool) -> void:
 
 func ritiri_caccia() -> int:
 	var r: String = comp["reg"]
-	return int(Dati.reg(r)["ins"] == "roccaforte" and reg[r]["ctrl"] == "om") + int(ha_armata(r, "om")) + int(reg[r]["om"]["nz"] > 0 or "re_stregone" in reg[r]["om"]["pers"])
+	if comp["mare"]:
+		return 0
+	return int(Dati.reg(r)["ins"] == "roccaforte" and reg[r]["ctrl"] == "om") + int(ha_armata(r, "om") or (opz["wome"] and guerrieri.presenza_caccia(r))) + int(reg[r]["om"]["nz"] > 0 or Dati.c_e_stregone(reg[r]["om"]["pers"]))
 
 
 func caccia_tiro() -> void:
@@ -807,32 +924,65 @@ func _pesca_tessera() -> String:
 	return sacchetto.pop_at(gen.randi_range(0, sacchetto.size() - 1))
 
 
+## Pesca una tessera; con l'espansione risolve subito l'effetto delle tessere Sméagol che non possono valere.
+func _estrai(q: Dictionary) -> String:
+	while true:
+		var t := _pesca_tessera()
+		if t != "":
+			await mostra("tessera", {"t": t})
+		if t != "smeagol":
+			return t
+		tess_tolte.append(t)
+		await signori.non_torneremo(q)
+		if finita():
+			return ""
+		if "smeagol" in comp["comp"] or (pers_stato["smeagol"] == "attesa" and not comp["comp"].is_empty()):
+			return t
+		nota("Sméagol non può più entrare in gioco: si pesca un'altra tessera.")
+	return ""
+
+
 ## Pesca e risolve una tessera Caccia. q: {orig: caccia|mordor|roccaforte|evento, succ, no_riv, diretto, casuale, scioglie}
 func tessera(q: Dictionary) -> Dictionary:
 	var res := {"stop": false}
 	if finita():
 		return res
+	if in_mare():
+		nota("La Compagnia è in mare: l'Ombra non può pescare tessere Caccia.", "pl")
+		return res
 	if "bastone" in tavolo["pl"]:
 		if await conferma("pl", "bastone", "Il bastone dello Stregone", "L'Ombra sta per pescare una tessera Caccia: vuoi scartare «Il bastone dello Stregone» per impedirlo?", "Usa il bastone", "Lascia pescare", {"q": q}):
 			scarta_tavolo("pl", "bastone")
 			return res
-	var t := _pesca_tessera()
+	var t := await _estrai(q)
 	if t == "":
 		return res
-	await mostra("tessera", {"t": t})
 	if "mithril" in tavolo["pl"]:
 		if await conferma("pl", "mithril", "Cotta di mithril e Pungolo", "È uscita la tessera %s. Vuoi scartare «Cotta di mithril e Pungolo» per farne pescare un'altra?" % nome_tessera(t), "Pescane un'altra", "Tieni questa", {"tess": t, "q": q}):
 			scarta_tavolo("pl", "mithril")
-			var t2 := _pesca_tessera()
+			var t2 := await _estrai(q)
 			sacchetto.append(t)
 			if t2 != "":
 				t = t2
-				await mostra("tessera", {"t": t})
+	if opz["lome"] and t != "smeagol":
+		t = await signori.cambia_tessera(t, q)
+	if t == "smeagol":
+		await signori.entra_smeagol()
+		return res
+	if t == "":
+		return res
 	var d: Dictionary = Dati.TESSERE[t]
 	if d["sp"] == "":
 		tess_usate.append(t)
 	nota("Tessera Caccia: %s." % nome_tessera(t), "om")
 	var ev: bool = q["orig"] == "evento"
+	if q["orig"] in ["balrog", "porte"] and d["v"] == 99 and d["sp"] == "":
+		if q["orig"] == "balrog" and comp["guida"] != "gollum":
+			elimina_pers("balrog_moria")
+			await _elimina_dalla_compagnia(comp["guida"])
+		else:
+			nota("La tessera non ha effetto.")
+		return res
 	if (ev and d["v"] == 99) or (ev and d["sp"] == "pl"):
 		nota("La tessera non ha effetto.")
 		return res
@@ -862,12 +1012,18 @@ func tessera(q: Dictionary) -> Dictionary:
 	if riv and comp["guida"] == "gollum" and d["sp"] == "" and d["v"] != 99:
 		riv = false
 		nota("Gollum tiene nascosta la Compagnia.", "pl")
+	if riv and "fidarsi" in tavolo["pl"]:
+		if await conferma("pl", "fidarsi", "Prendi qualcuno di cui ti fidi", "La tessera rivela la Compagnia: vuoi scartare la carta per ignorare l'icona?", "Scarta la carta", "No"):
+			scarta_tavolo("pl", "fidarsi")
+			riv = false
 	if riv:
 		await rivela()
 	return res
 
 
 func nome_tessera(t: String) -> String:
+	if t == "smeagol":
+		return "«Sméagol» (0)"
 	var d: Dictionary = Dati.TESSERE[t]
 	var s := ("Occhio" if d["v"] == 99 else ("dado" if d["v"] == 98 else str(d["v"])))
 	if d["sp"] != "":
@@ -940,8 +1096,8 @@ func _perdita(a_caso: bool) -> int:
 	var liv := livello(c)
 	await _elimina_dalla_compagnia(c)
 	if "dolore_fatica" in tavolo["om"] and not finita():
-		var tv = tavolo["pl"].filter(func(x): return Dati.carta(x)["dado"] == "p")
-		var mn = mano["pl"].filter(func(x): return Dati.carta(x)["dado"] == "p")
+		var tv = tavolo["pl"].filter(func(x): return Dati.tipo_ev(x) == "p")
+		var mn = mano["pl"].filter(func(x): return Dati.tipo_ev(x) == "p")
 		var o := [{"t": "Nessuna"}]
 		if not mn.is_empty():
 			o.append({"t": "Una a caso dalla mano", "k": "mano"})
@@ -960,6 +1116,9 @@ func _perdita(a_caso: bool) -> int:
 
 
 func _elimina_dalla_compagnia(c: String) -> void:
+	if c == "smeagol":
+		await signori.perdi_smeagol()
+		return
 	comp["comp"].erase(c)
 	pers_stato[c] = "morto"
 	nota("%s è perduto." % nome_p(c), "om")
@@ -979,6 +1138,11 @@ func _sciogli(n: int) -> void:
 			o.append({"t": nome_p(c), "pers": c})
 		var i := await chiedi("pl", {"ctx": "sciogli", "titolo": "La Compagnia si scioglie", "testo": "Scegli un Compagno da separare (%d di %d)." % [k + 1, n], "opz": o})
 		var c: String = comp["comp"][i]
+		if c == "smeagol":
+			await signori.perdi_smeagol()
+			if comp["comp"].is_empty():
+				break
+			continue
 		comp["comp"].erase(c)
 		if in_mordor():
 			pers_stato[c] = "morto"
@@ -1013,11 +1177,14 @@ func rivela() -> void:
 	for r in rr:
 		@warning_ignore("integer_division")
 		o.append({"t": Dati.nome(r), "reg": r, "rocc": int(perc[r]["c"]) / 10, "moria": int(perc[r]["c"]) % 10})
+		if r == "mare":
+			o[-1].erase("reg")
+			o[-1]["mare"] = true
 	var i := 0
 	if rr.size() > 1:
 		i = await chiedi("pl", {"ctx": "rivelata", "titolo": "La Compagnia è rivelata!", "testo": "Scegli dove si trova (entro %d %s). Se tocca una Roccaforte dell'Ombra, l'Ombra pesca un'altra tessera per ognuna." % [comp["passi"], "passo" if comp["passi"] == 1 else "passi"], "opz": o})
 	var via: Array = perc[rr[i]]["via"]
-	comp["reg"] = rr[i]
+	_luogo(rr[i])
 	comp["passi"] = 0
 	nota("La Compagnia è rivelata: %s." % Dati.nome(rr[i]), "om")
 	await mostra("compagnia", {"via": via, "riv": true})
@@ -1039,6 +1206,11 @@ func nascondi() -> void:
 
 ## Separa dei Compagni dalla Compagnia e li muove insieme (extra: passi oltre a quelli del Tracciato).
 func separa(cc: Array, extra: int, assedio_ok := false) -> void:
+	if "smeagol" in cc:
+		await signori.perdi_smeagol()
+		cc = cc.filter(func(c): return c != "smeagol")
+		if cc.is_empty():
+			return
 	for c in cc:
 		comp["comp"].erase(c)
 	if in_mordor():
@@ -1052,7 +1224,8 @@ func separa(cc: Array, extra: int, assedio_ok := false) -> void:
 
 
 func _piazza_separati(cc: Array, mosse_max: int, assedio_ok: bool) -> void:
-	var rr: Array = raggiungibili(comp["reg"], mosse_max, "pl", assedio_ok).keys()
+	var rr: Array = raggiungibili("mare" if comp["mare"] else comp["reg"], mosse_max, "pl", assedio_ok, true).keys()
+	rr.erase("mare")
 	rr.sort()
 	var nomi := ", ".join(cc.map(func(c): return nome_p(c)))
 	var r := await scegli_regione("pl", "separati", "Compagni separati", "Dove va %s? (fino a %d regioni)" % [nomi, mosse_max], rr, false, {"cc": cc})
@@ -1066,9 +1239,9 @@ func _piazza_separati(cc: Array, mosse_max: int, assedio_ok: bool) -> void:
 
 
 ## Regioni raggiungibili da personaggi che si muovono da soli.
-func raggiungibili(da: String, n: int, lato: String, assedio_ok := false) -> Dictionary:
+func raggiungibili(da: String, n: int, lato: String, assedio_ok := false, separa_c := false) -> Dictionary:
 	var out := {da: 0}
-	if reg[da]["assedio"] == lato:
+	if da != "mare" and reg[da]["assedio"] == lato:
 		return out
 	var q := [da]
 	while not q.is_empty():
@@ -1077,8 +1250,12 @@ func raggiungibili(da: String, n: int, lato: String, assedio_ok := false) -> Dic
 			continue
 		if x != da and Dati.reg(x)["ins"] == "roccaforte" and reg[x]["ctrl"] != lato:
 			continue
-		for y in Dati.vicini(x):
+		for y in (_vicini_comp(x) if separa_c else Dati.vicini(x)) + (_oltre_monti(x) if lato == "pl" and "porta_oscura" in tavolo["pl"] else []):
 			if out.has(y):
+				continue
+			if y == "mare":
+				out[y] = out[x] + 1
+				q.append(y)
 				continue
 			if reg[y]["assedio"] == lato and not assedio_ok:
 				continue
@@ -1088,6 +1265,10 @@ func raggiungibili(da: String, n: int, lato: String, assedio_ok := false) -> Dic
 			if reg[y]["assedio"] != lato:
 				q.append(y)
 	return out
+
+
+func _oltre_monti(r: String) -> Array:
+	return Guerrieri.OLTRE_MONTI if r == "erech" else (["erech"] if r in Guerrieri.OLTRE_MONTI else [])
 
 
 # ---------- azioni ----------
@@ -1101,9 +1282,13 @@ func _azione(lato: String) -> void:
 			var x: String = dadi[lato][i]
 			if not visti.has(x):
 				visti[x] = true
-				o.append({"t": Dati.NOMI_DADO[x], "dado": x, "k": "dado"})
-		if anelli[lato] > 0 and not anello_usato[lato]:
+				o.append({"t": Dati.nome_dado(x), "dado": x, "k": "dado"})
+		if anelli[lato] > 0 and not anello_usato[lato] and dadi[lato].any(func(x): return not ":" in x):
 			o.append({"t": "Usa un Anello Elfico", "k": "anello"})
+		if lato == "pl" and opz["lome"] and in_gioco("elrond") and anelli_n["vilya"] == "pl":
+			o.append({"t": "Vilya: non tenere il dado" if vilya_ora else "Vilya: tieni il prossimo dado usato", "k": "vilya"})
+		if lato == "pl" and opz["wome"] and guerrieri.gioca_f("morti"):
+			o.append({"t": "%s lascia l'Armata dei Morti (la Fazione si scioglie)" % nome_p(eventi._re()), "k": "congeda"})
 		if dadi[lato].size() < dadi[altro].size():
 			o.append({"t": "Passa", "k": "passa"})
 		var i := await chiedi(lato, {"ctx": "dado", "titolo": "Scegli un dado Azione", "testo": "", "opz": o})
@@ -1111,6 +1296,13 @@ func _azione(lato: String) -> void:
 			"passa":
 				nota("%s passano." % ["I Popoli Liberi", "Le forze dell'Ombra"][int(lato == "om")], lato)
 				return
+			"vilya":
+				vilya_ora = not vilya_ora
+				continue
+			"congeda":
+				guerrieri.congeda_morti()
+				await mostra("aggiorna", {})
+				continue
 			"anello":
 				await _usa_anello(lato)
 				if dadi[lato].is_empty():
@@ -1118,13 +1310,23 @@ func _azione(lato: String) -> void:
 				continue
 		var d: String = o[i]["dado"]
 		var az := azioni_dado(lato, d)
-		var k := await chiedi(lato, {"ctx": "azione", "titolo": Dati.NOMI_DADO[d], "testo": "Che cosa fai con questo dado?", "opz": az, "annulla": true, "dado": d})
+		var k := await chiedi(lato, {"ctx": "azione", "titolo": Dati.nome_dado(d), "testo": "Che cosa fai con questo dado?", "opz": az, "annulla": true, "dado": d})
 		if k < 0:
 			continue
 		var a: Dictionary = az[k]
+		var disp: bool = lato == "om" and "capitano_disperazione" in tavolo["om"] and Dati.base_dado(d) == "p"
+		var in_caccia: int = caccia["pl"]
 		if await esegui(lato, d, a):
-			if d in dadi[lato]:
+			if vilya_ora and d != "w" and not d.begins_with("faz") and d in dadi[lato] and anelli_n["vilya"] == "pl":
+				await spendi_anello("pl", "vilya")
+				caccia["pl"] = in_caccia
+				nota("Vilya: il dado resta fra quelli disponibili.", "pl")
+			elif d in dadi[lato]:
 				dadi[lato].erase(d)
+			vilya_ora = false
+			if disp:
+				caccia["om"] += 1
+				nota("Capitano della disperazione: il dado va nel riquadro della Caccia.", "om")
 			for r in reg:
 				if reg[r]["assedio"] != "":
 					await sistema(r)
@@ -1136,7 +1338,7 @@ func _azione(lato: String) -> void:
 func _usa_anello(lato: String) -> void:
 	var o := []
 	for i in dadi[lato].size():
-		if i == 0 or dadi[lato][i] != dadi[lato][i - 1]:
+		if (i == 0 or dadi[lato][i] != dadi[lato][i - 1]) and not ":" in dadi[lato][i]:
 			o.append({"t": Dati.NOMI_DADO[dadi[lato][i]], "dado": dadi[lato][i]})
 	var i := await chiedi(lato, {"ctx": "anello_da", "titolo": "Anello Elfico", "testo": "Quale dado vuoi cambiare?", "opz": o, "annulla": true})
 	if i < 0:
@@ -1152,9 +1354,7 @@ func _usa_anello(lato: String) -> void:
 	if j < 0:
 		return
 	var a: String = p[j]["dado"]
-	anelli[lato] -= 1
-	if lato == "pl":
-		anelli["om"] += 1
+	await spendi_anello(lato)
 	anello_usato[lato] = true
 	dadi[lato].erase(da)
 	nota("Un Anello Elfico cambia un dado %s in %s." % [Dati.NOMI_DADO[da], Dati.NOMI_DADO[a]], lato)
@@ -1166,13 +1366,37 @@ func _usa_anello(lato: String) -> void:
 	await mostra("anello", {"lato": lato})
 
 
+## Un Anello Elfico cambia mano (o esce dal gioco). Con l'espansione ogni Anello ha il suo nome.
+func spendi_anello(lato: String, quale := "") -> void:
+	if opz["lome"]:
+		if lato == "om":
+			for n in anelli_n:
+				if anelli_n[n] == "om":
+					anelli_n[n] = "fuori"
+					break
+		else:
+			if quale == "":
+				var nn := anelli_n.keys().filter(func(n): return anelli_n[n] == "pl")
+				var i := 0
+				if nn.size() > 1:
+					i = await chiedi("pl", {"ctx": "quale_anello", "titolo": "Quale Anello?", "testo": "L'Anello usato passa all'Ombra e la sua abilità speciale non sarà più disponibile.", "opz": nn.map(func(n): return {"t": Dati.NOMI_SPECIALI[n], "anello": n})})
+				quale = nn[i]
+			anelli_n[quale] = "om"
+	anelli[lato] -= 1
+	if lato == "pl":
+		anelli["om"] += 1
+
+
 ## Le azioni possibili con un dado: [{t, k, …}]
 func azioni_dado(lato: String, d: String) -> Array:
+	if d.begins_with("faz"):
+		return guerrieri.azioni_dado(lato, d)
 	var o := []
-	var P: bool = d in ["p", "w"]
-	var E: bool = d in ["e", "re", "w"]
-	var R: bool = d in ["r", "re", "w"]
-	var V: bool = d in ["v", "w"]
+	var b := Dati.base_dado(d)
+	var P: bool = b in ["p", "w"]
+	var E: bool = b in ["e", "re", "w"]
+	var R: bool = b in ["r", "re", "w"]
+	var V: bool = b in ["v", "w"]
 	if lato == "pl":
 		if P and (in_mordor() or true) and not comp["riv"]:
 			o.append({"t": "Muovi la Compagnia", "k": "compagnia"})
@@ -1182,14 +1406,14 @@ func azioni_dado(lato: String, d: String) -> Array:
 			o.append({"t": "Separa Compagni dalla Compagnia", "k": "separa"})
 		if P and not compagni_mappa().is_empty():
 			o.append({"t": "Muovi i Compagni sulla mappa", "k": "compagni"})
-	elif P and (nazgul_mappa() > 0 or in_gioco("bocca")):
+	elif P and (nazgul_mappa() > 0 or Dati.A_PIEDI.any(func(p): return in_gioco(p) and livello(p) > 0)):
 		o.append({"t": "Muovi Nazgûl e Servitori", "k": "servitori"})
 	if P or E:
 		if not armate_mobili(lato, P and not E).is_empty():
 			o.append({"t": "Muovi %s" % ("due Armate" if E else "un'Armata con un capo"), "k": "muovi", "capo": P and not E})
 		if not attacchi(lato, P and not E).is_empty():
 			o.append({"t": "Attacca%s" % ("" if E else " con un'Armata con un capo"), "k": "attacca", "capo": P and not E})
-	if lato == "om" and d == "r" and in_gioco("bocca") and not bocca_usata:
+	if lato == "om" and b == "r" and in_gioco("bocca") and not bocca_usata:
 		if not armate_mobili(lato, false).is_empty():
 			o.append({"t": "Messaggero della Torre Oscura: muovi due Armate", "k": "muovi", "capo": false, "bocca": true})
 		if not attacchi(lato, false).is_empty():
@@ -1200,10 +1424,14 @@ func azioni_dado(lato: String, d: String) -> Array:
 				o.append({"t": "Diplomazia: avanza %s" % Dati.NOMI_NAZ[n], "k": "diplomazia", "naz": n})
 		if not reclutabili(lato).is_empty():
 			o.append({"t": "Recluta rinforzi", "k": "recluta"})
-		if lato == "om":
-			for p in ["saruman", "re_stregone", "bocca"]:
+		if lato == "pl" and opz["lome"]:
+			for p in ["elrond", "galadriel"]:
 				if not dove_entra(p).is_empty():
 					o.append({"t": "Metti in gioco " + nome_p(p), "k": "personaggio", "pers": p})
+		if lato == "om":
+			for p in ["saruman", "re_stregone", "bocca"] + (["re_angmar", "numenoreano", "balrog_moria", "gothmog"] if opz["lome"] else []):
+				if not dove_entra(p).is_empty():
+					o.append({"t": "Metti in gioco " + (nome_p(p) + (", " + str(Dati.pers(p)["sotto"]) if opz["lome"] and p != "saruman" else "")), "k": "personaggio", "pers": p})
 			if sar_ok() and reg["orthanc"]["ctrl"] == "om" and reg["orthanc"]["assedio"] != "om":
 				if riserva["isengard"][0] > 0:
 					o.append({"t": "La voce di Saruman: una Regolare in ogni Insediamento di Isengard", "k": "voce", "m": 0})
@@ -1230,10 +1458,16 @@ func azioni_dado(lato: String, d: String) -> Array:
 		for c in ["potere_grande", "bombadil"]:
 			if c in tavolo["pl"] and _carte_da_scartare("e").size() > 0 and _carte_da_scartare("p").size() > 0:
 				o.append({"t": "Fai scartare «%s» (scarti una carta Esercito e una Personaggio)" % Dati.carta(c)["nome"], "k": "via_protezione", "carta_t": c})
-	if V:
+	if opz["lome"]:
+		o.append_array(signori.azioni(lato, d, b))
+	if opz["wome"]:
+		o.append_array(guerrieri.azioni(lato, b))
+	if V or b == "c":
 		for m in ["_p", "_s"]:
 			if not mazzi[lato + m].is_empty():
 				o.append({"t": "Pesca una carta %s" % ("Personaggio" if m == "_p" else "Strategia"), "k": "pesca", "m": lato + m})
+		if opz["wome"] and guerrieri.mazzo_ok(lato):
+			o.append({"t": "Pesca una carta Fazione", "k": "pesca", "m": lato + "_f"})
 	for c in mano[lato]:
 		var tc := tipo_carta(c)
 		if (V or (tc == "p" and P) or (tc == "e" and E) or (tc == "r" and R)) and eventi.puo(lato, c):
@@ -1243,7 +1477,7 @@ func azioni_dado(lato: String, d: String) -> Array:
 
 
 func _carte_da_scartare(t: String) -> Array:
-	return mano["om"].filter(func(c): return tipo_carta(c) == t)
+	return mano["om"].filter(func(c): return Dati.tipo_ev(c) == t)
 
 
 func compagni_mappa() -> Array:
@@ -1258,12 +1492,21 @@ func compagni_mappa() -> Array:
 func nazgul_mappa() -> int:
 	var n := 0
 	for r in reg:
-		n += reg[r]["om"]["nz"] + int("re_stregone" in reg[r]["om"]["pers"])
+		n += reg[r]["om"]["nz"] + int(Dati.c_e_stregone(reg[r]["om"]["pers"]))
 	return n
+
+
+## Personaggi dell'Ombra che si possono muovere con un'azione dalla regione r.
+func servitori_mobili(r: String, con_servitori: bool, fatti: Array) -> Array:
+	return reg[r]["om"]["pers"].filter(func(p): return not p in fatti and (p in Dati.STREGONI or (con_servitori and p in Dati.A_PIEDI and livello(p) > 0 and reg[r]["assedio"] != "om")))
 
 
 ## Esegue l'azione scelta. false = annullata senza effetti.
 func esegui(lato: String, d: String, a: Dictionary) -> bool:
+	if a.has("gue"):
+		return await guerrieri.esegui(a)
+	if a.has("sig"):
+		return await signori.esegui(d, a)
 	match a["k"]:
 		"nulla":
 			nota("Un dado è scartato.", lato)
@@ -1290,6 +1533,8 @@ func esegui(lato: String, d: String, a: Dictionary) -> bool:
 		"diplomazia":
 			avanza(a["naz"])
 			await mostra("politica", {"naz": a["naz"]})
+			if lato == "pl" and "pietra_erech" in tavolo["pl"]:
+				await guerrieri.da_carta("pietra_erech")
 		"abilita":
 			avanza(a["naz"], "abilita")
 			await mostra("politica", {"naz": a["naz"]})
@@ -1305,10 +1550,11 @@ func esegui(lato: String, d: String, a: Dictionary) -> bool:
 						await limite_unita(r, "om")
 			else:
 				await promuovi("orthanc", "isengard", 2)
+			if "saruman_vicino" in tavolo["pl"]:
+				await guerrieri.da_carta("saruman_vicino")
 		"via_palantir":
 			if d != "w":
-				anelli["pl"] -= 1
-				anelli["om"] += 1
+				await spendi_anello("pl")
 				anello_usato["pl"] = true
 			scarta_tavolo("om", "palantir")
 		"via_follia":
@@ -1328,7 +1574,7 @@ func esegui(lato: String, d: String, a: Dictionary) -> bool:
 			scarta_tavolo("pl", a["carta_t"])
 		"pesca":
 			await pesca(lato, a["m"])
-			nota("%s una carta %s." % ["I Popoli Liberi pescano" if lato == "pl" else "L'Ombra pesca", "Personaggio" if a["m"].ends_with("_p") else "Strategia"], lato)
+			nota("%s una carta %s." % ["I Popoli Liberi pescano" if lato == "pl" else "L'Ombra pesca", "Personaggio" if a["m"].ends_with("_p") else ("Fazione" if a["m"].ends_with("_f") else "Strategia")], lato)
 			await limite_mano(lato)
 		"carta":
 			var c: String = a["carta"]
@@ -1336,19 +1582,26 @@ func esegui(lato: String, d: String, a: Dictionary) -> bool:
 			nota("Carta giocata: «%s»." % Dati.carta(c)["nome"], lato)
 			await mostra("carta", {"carta": c, "lato": lato})
 			var pal = "palantir" in tavolo["om"]
-			var guida_g: bool = comp["guida"] == "gandalf"
+			var guida_g: bool = comp["guida"] == "gandalf" and not narya
+			var lancia: bool = lato == "om" and opz["lome"] and Dati.carta(c)["mazzo"] == "om_p" and in_gioco("re_angmar") and not in_mordor() and dove("re_angmar") == comp["reg"]
 			if Dati.carta(c)["tavolo"]:
 				tavolo[lato].append(c)
 			else:
 				scarti[lato].append(c)
 			await eventi.gioca(lato, c)
+			if lato == "pl" and opz["wome"] and Dati.carta(c)["mazzo"] == "pl_f":
+				await guerrieri.dopo_carta(c)
 			if finita():
 				return true
 			await limite_mano(lato)
-			if d == "v" or (d == "w" and not _tipo_diretto(c, "w")):
+			if lancia and not mazzi["om_p"].is_empty() and await conferma("om", "lancia", "Lancia di terrore", "Il Re Stregone è con la Compagnia: vuoi pescare un'altra carta Personaggio?", "Pesca", "No"):
+				await pesca("om", "om_p")
+				await limite_mano("om")
+				pal = false
+			if Dati.base_dado(d) == "v" or (d == "w" and not _tipo_diretto(c, "w")):
 				if lato == "pl" and guida_g and comp["guida"] == "gandalf":
 					var mz: String = Dati.carta(c)["mazzo"]
-					if not mazzi[mz].is_empty() and await conferma("pl", "gandalf_pesca", "Gandalf guida la Compagnia", "Hai giocato una carta con un dado Evento: vuoi pescarne una dallo stesso mazzo?", "Pesca", "No"):
+					if (not mazzi[mz].is_empty() or (mz == "pl_f" and guerrieri.mazzo_ok("pl"))) and await conferma("pl", "gandalf_pesca", "Gandalf guida la Compagnia", "Hai giocato una carta con un dado Evento: vuoi pescarne una dallo stesso mazzo?", "Pesca", "No"):
 						await pesca("pl", mz)
 						await limite_mano("pl")
 				if lato == "om" and pal and "palantir" in tavolo["om"]:
@@ -1366,6 +1619,8 @@ func pesca_scelta(lato: String, titolo: String) -> void:
 	for m in ["_p", "_s"]:
 		if not mazzi[lato + m].is_empty():
 			o.append({"t": "Mazzo Personaggio" if m == "_p" else "Mazzo Strategia", "m": lato + m})
+	if opz["wome"] and guerrieri.mazzo_ok(lato):
+		o.append({"t": "Mazzo Fazione", "m": lato + "_f"})
 	if o.is_empty():
 		return
 	var i := 0
@@ -1479,7 +1734,7 @@ func muovi_nazgul(con_servitori: bool) -> void:
 		var rr := []
 		for r in reg:
 			var fz: Dictionary = reg[r]["om"]
-			if fz["nz"] - fermi.get(r, 0) > 0 or ("re_stregone" in fz["pers"] and not "re_stregone" in fatti) or (con_servitori and "bocca" in fz["pers"] and not "bocca" in fatti and reg[r]["assedio"] != "om"):
+			if fz["nz"] - fermi.get(r, 0) > 0 or not servitori_mobili(r, con_servitori, fatti).is_empty():
 				rr.append(r)
 		rr.sort()
 		if rr.is_empty():
@@ -1489,18 +1744,17 @@ func muovi_nazgul(con_servitori: bool) -> void:
 			return
 		var sub := Forza.nuova()
 		sub["nz"] = reg[da]["om"]["nz"] - fermi.get(da, 0)
-		for p in ["re_stregone", "bocca"]:
-			if p in reg[da]["om"]["pers"] and not p in fatti and (p != "bocca" or con_servitori):
-				sub["pers"].append(p)
+		sub["pers"] = servitori_mobili(da, con_servitori, fatti)
 		var g: Dictionary = sub
 		if sub["nz"] + sub["pers"].size() > 1:
 			g = await chiedi_truppe("om", sub, "nazgul_chi", "Muovi Nazgûl e Servitori", "Chi si muove?", {"min": 1, "reg": da})
 			if g.is_empty() or Forza.vuota(g):
 				continue
 		var dd := dest_nazgul()
-		if "bocca" in g["pers"]:
-			var rg := raggiungibili(da, 3, "om")
-			dd = dd.filter(func(r): return rg.has(r))
+		for p in g["pers"]:
+			if p in Dati.A_PIEDI:
+				var rg := raggiungibili(da, livello(p), "om")
+				dd = dd.filter(func(r): return rg.has(r))
 		dd.erase(da)
 		var a := await scegli_regione("om", "nazgul_a", "Muovi Nazgûl e Servitori", "Dove vanno?", dd, true, {"da": da, "g": g})
 		if a == "":
@@ -1612,6 +1866,8 @@ func sposta(lato: String, da: String, a: String, g: Dictionary, finale := true) 
 	Forza.unisci(reg[a][lato], g)
 	nota("%s muove da %s a %s: %s." % [["Un'Armata libera", "Un'Armata dell'Ombra"][int(lato == "om")], Dati.nome(da), Dati.nome(a), Forza.descrivi(g)], lato)
 	await mostra("armata", {"da": da, "a": a, "g": g, "lato": lato})
+	if opz["wome"] and lato == "om":
+		await guerrieri.segue(da, a, false, {"corsari": guerrieri.minimo_navi})
 	await sistema(da)
 	await arriva(a, lato)
 	if lato == "pl":
@@ -1629,7 +1885,7 @@ func reclutabili(lato: String) -> Array:
 	var out := []
 	for r in reg:
 		var d := Dati.reg(r)
-		if not Dati.e_insediamento(r) or d["lato"] != lato or reg[r]["ctrl"] != lato or reg[r]["assedio"] == lato or not libera(r, lato):
+		if not Dati.e_insediamento(r) or d["lato"] != lato or reg[r]["ctrl"] != lato or ((reg[r]["assedio"] == lato or not libera(r, lato)) and not (r == "lorien" and lato == "pl" and reg[r]["assedio"] == "pl" and in_gioco("galadriel"))):
 			continue
 		var n: String = d["naz"]
 		if not in_guerra(n):
@@ -1676,13 +1932,40 @@ func dove_entra(p: String) -> Array:
 	match p:
 		"saruman":
 			return ["orthanc"] if in_guerra("isengard") and reg["orthanc"]["ctrl"] == "om" else []
+		"elrond", "galadriel":
+			var c := "rivendell" if p == "elrond" else "lorien"
+			return [c] if (in_guerra("sauron") or in_guerra("elfi")) and reg[c]["ctrl"] == "pl" else []
+		"barbalbero":
+			return ["fangorn"] if in_gioco("bianco") and guerrieri.compagno_a_fangorn() else []
+		"balrog_moria":
+			return ["moria"]
+		"gothmog":
+			return ["minas_morgul"] if in_guerra("sauron") and reg["minas_morgul"]["ctrl"] == "om" and not in_gioco("re_stregone") else []
+		"re_angmar":
+			if in_mordor() or stregone_cambiato or pers_stato["re_stregone"] == "morto":
+				return []
+			if Dati.reg(comp["reg"])["ins"] == "roccaforte" and _citta_pl(comp["reg"]):
+				return []
+			return [dove("re_stregone")] if in_gioco("re_stregone") else [comp["reg"]]
+		"numenoreano":
+			if pers_stato["bocca"] != "attesa" or not (in_mordor() or punti("pl") >= 1):
+				return []
+			var rr := reg.keys().filter(func(r): return Dati.reg(r)["naz"] == "sauron" and Dati.reg(r)["ins"] == "roccaforte" and reg[r]["ctrl"] == "om")
+			rr.sort()
+			return rr
 		"re_stregone":
+			if pers_stato.get("re_angmar", "attesa") == "morto" or stregone_cambiato:
+				return []
+			if in_gioco("re_angmar"):
+				return [dove("re_angmar")] if in_guerra("sauron") and Dati.NAZ_PL.any(func(n): return in_guerra(n)) else []
 			if not in_guerra("sauron") or not Dati.NAZ_PL.any(func(n): return in_guerra(n)):
 				return []
 			var rr := reg.keys().filter(func(r): return reg[r]["om"]["u"].has("sauron"))
 			rr.sort()
 			return rr
 		"bocca":
+			if pers_stato.get("numenoreano", "attesa") != "attesa":
+				return []
 			if not in_mordor() and not Dati.NAZ_PL.all(func(n): return in_guerra(n)):
 				return []
 			var rr := reg.keys().filter(func(r): return Dati.reg(r)["naz"] == "sauron" and Dati.reg(r)["ins"] == "roccaforte" and reg[r]["ctrl"] == "om")
@@ -1717,14 +2000,31 @@ func entra(p: String, annulla := false) -> bool:
 			reg[g]["pl"]["pers"].erase("gandalf")
 		pers_stato["gandalf"] = "sostituito"
 	if p == "aragorn":
-		reg[r]["pl"]["pers"].erase("grampasso")
 		pers_stato["grampasso"] = "sostituito"
+		if "grampasso" in guerrieri.faz["morti"]["pers"]:
+			guerrieri.faz["morti"]["pers"].erase("grampasso")
+			guerrieri.faz["morti"]["pers"].append("aragorn")
+			pers_stato[p] = "gioco"
+			nota("Aragorn entra in gioco a %s, alla testa dei Morti." % Dati.nome(r), "pl")
+			await mostra("personaggio", {"pers": p, "reg": r})
+			compagno_arriva(p, r)
+			return true
+		reg[r]["pl"]["pers"].erase("grampasso")
+	if p in Dati.STREGONI:
+		var altro_s: String = Dati.STREGONI[1 - Dati.STREGONI.find(p)]
+		if in_gioco(altro_s):
+			reg[r]["om"]["pers"].erase(altro_s)
+			pers_stato[altro_s] = "sostituito"
+			stregone_cambiato = true
 	pers_stato[p] = "gioco"
 	reg[r][l]["pers"].append(p)
 	nota("%s entra in gioco a %s." % [nome_p(p), Dati.nome(r)], l)
 	await mostra("personaggio", {"pers": p, "reg": r})
 	if l == "om":
-		servitore_visto = true
+		if not p in ["re_angmar", "balrog_moria", "gothmog"]:
+			servitore_visto = true
+		if p == "balrog_moria":
+			await signori.entra_balrog()
 		if p == "re_stregone":
 			for n in Dati.NAZ_PL:
 				attiva_naz(n, "stregone")

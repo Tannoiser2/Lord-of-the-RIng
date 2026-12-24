@@ -244,6 +244,8 @@ static func casella_politica(passi: int, k: int) -> Vector2:
 func pos_compagnia() -> Vector2:
 	if foto["comp"]["mordor"] >= 0:
 		return passo_mordor(foto["comp"]["mordor"])
+	if foto["comp"].get("mare", false):
+		return centro("mare")
 	return centro(foto["comp"]["reg"])
 
 
@@ -263,7 +265,21 @@ static func pezzi(f: Dictionary) -> Array:
 		o.append(["nazgul", f["nz"], Color(0.12, 0.10, 0.14)])
 	for p in f["pers"]:
 		o.append([p, 1, Color(0.75, 0.60, 0.2) if Dati.pers(p)["lato"] == "pl" else Color(0.35, 0.05, 0.12)])
+	for z in f.get("faz", {}):
+		if f["faz"][z] > 0:
+			o.append([z, f["faz"][z], COL_FAZ[z]])
 	return o
+
+
+const COL_FAZ := {"morti": Color(0.45, 0.62, 0.58), "aquile_f": Color(0.62, 0.45, 0.22), "ent": Color(0.30, 0.42, 0.16), "corsari": Color(0.10, 0.14, 0.22), "dunlandiani": Color(0.48, 0.32, 0.18), "ragni": Color(0.20, 0.08, 0.22)}
+const NOMI_ANELLI := ["vilya", "nenya", "narya"]
+
+
+## Posizione degli Anelli: quali sono dei Popoli Liberi e quali dell'Ombra (con l'espansione ognuno ha il suo nome).
+static func anelli_di(f: Dictionary, l: String) -> Array:
+	if f.get("lome", false):
+		return range(3).filter(func(i): return f["anelli_n"][NOMI_ANELLI[i]] == l)
+	return range(f["anelli"][l])
 
 
 func _figura(n: Node2D, im: String, p: Vector2, h: float, col: Color, num: int, alfa := 1.0) -> void:
@@ -346,7 +362,9 @@ func _disegna(n: Node2D) -> void:
 	_tracciati(n)
 	# pedine
 	var h := 122.0
-	var fr: String = foto["comp"]["reg"] if foto["comp"]["mordor"] < 0 else ""
+	var fr: String = foto["comp"]["reg"] if foto["comp"]["mordor"] < 0 and not foto["comp"].get("mare", false) else ""
+	if foto["comp"].get("mare", false) and foto["comp"]["mordor"] < 0:
+		_figura(n, "compagnia", centro("mare"), 150.0, Color(0.85, 0.68, 0.2), 1)
 	for r in foto["reg"]:
 		var x: Dictionary = foto["reg"][r]
 		var a := pezzi(x["pl"])
@@ -407,9 +425,9 @@ func _tracciati(n: Node2D) -> void:
 		_seg(n, "naz_" + nz + ("" if foto["attiva"][nz] else "_pass"), casella_politica(ps, occ[ps]), 52.0)
 		occ[ps] += 1
 	# Anelli Elfici
-	for i in foto["anelli"]["pl"]:
+	for i in anelli_di(foto, "pl"):
 		_seg(n, "anello_%d" % i, p19([430.0, 470.0, 511.0][i], 50.0), 74.0)
-	for i in foto["anelli"]["om"]:
+	for i in anelli_di(foto, "om"):
 		_seg(n, "anello_om_%d" % i, p19([1487.0, 1527.0, 1568.0][i], 1262.0), 74.0)
 	# riquadro della Caccia
 	var tot: int = foto["caccia"]["om"] + foto["caccia"]["pl"]
@@ -424,8 +442,15 @@ func _tracciati(n: Node2D) -> void:
 		if nn > 0:
 			n.draw_texture_rect(UI.dorso(x[0]), Rect2(q - Vector2(118, 219), Vector2(236, 438)), false)
 			_numero(n, q + Vector2(80, 180), nn, 30.0, UI.VERDE if x[0].begins_with("pl") else UI.ROSSO)
+	for x in ([["pl_f", 150.0, 262.0], ["om_f", 1750.0, 1050.0]] if foto["mazzi"].has("pl_f") else []):
+		var q := p19(x[1], x[2])
+		if foto["mazzi"][x[0]] > 0:
+			n.draw_set_transform(q, PI / 2.0, Vector2.ONE)
+			n.draw_texture_rect(UI.dorso(x[0]), Rect2(Vector2(-64, -119), Vector2(128, 238)), false)
+			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			_numero(n, q + Vector2(92, 36), foto["mazzi"][x[0]], 24.0, UI.VERDE if x[0].begins_with("pl") else UI.ROSSO)
 	# Guida e Compagni
-	n.draw_texture_rect(UI.carta(c["guida"]), Rect2(p19(1810, 141) - Vector2(135, 251), Vector2(270, 502)), false)
+	n.draw_texture_rect(UI.carta(foto.get("guida_c", c["guida"])), Rect2(p19(1810, 141) - Vector2(135, 251), Vector2(270, 502)), false)
 	var cc: Array = c["comp"]
 	for i in cc.size():
 		_figura(n, cc[i], p19(1657.0 + 35.0 * (i % 2), 88.0 + 47.0 * floori(i / 2.0)), 88.0, Color(0.75, 0.60, 0.2), 1)
