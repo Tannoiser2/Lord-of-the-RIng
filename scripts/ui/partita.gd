@@ -236,6 +236,7 @@ func cambia_vista() -> void:
 		add_child(tavolo)
 		move_child(tavolo, 1)
 		_disponi()
+		get_tree().process_frame.connect(func(): if is_instance_valid(tavolo): tavolo.intera(), CONNECT_ONE_SHOT)
 	mappa = tavolo if in3d else mappa2d
 	mappa2d.visible = not in3d
 	if tavolo != null:

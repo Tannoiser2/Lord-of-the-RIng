@@ -127,6 +127,21 @@ func intera() -> void:
 	dist = 42.5 if asp > 1.6 else 42.5 * 1.6 / asp
 	perno.position = Vector3(6.4, 0, 3.0)
 	_camera()
+	if margini.size.x < 100 or asp > 1.6:
+		return
+	# finestre più quadrate (iPad): il tabellone intero deve stare a sinistra del pannello
+	for k in 40:
+		var x0 := INF
+		var x1 := -INF
+		for a in [-1, 1]:
+			for b in [-1, 1]:
+				var q := cam.unproject_position(Vector3(a * DX / 2.0, 0, b * DZ / 2.0))
+				x0 = minf(x0, q.x)
+				x1 = maxf(x1, q.x)
+		var fuori := (x1 - x0) / margini.size.x
+		perno.position.x += ((x0 + x1) / 2.0 - margini.get_center().x) * 2.0 * dist * tan(deg_to_rad(cam.fov / 2.0)) / maxf(1.0, size.y)
+		dist *= clampf(fuori, 0.97, 1.03)
+		_camera()
 
 
 func _camera() -> void:
