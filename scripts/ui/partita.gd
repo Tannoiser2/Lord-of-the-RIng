@@ -527,7 +527,18 @@ func _mostra_decisione() -> void:
 		return
 	var q := richiesta
 	var ctx: String = q["ctx"]
-	b_dec.add_child(UI.lungo(q["titolo"] if ctx != "dado" else "Scegli un'azione", 350, 25, UI.INCHIOSTRO, true))
+	var ht := UI.riga(6)
+	b_dec.add_child(ht)
+	ht.add_child(UI.lungo(q["titolo"] if ctx != "dado" else "Scegli un'azione", 200, 25, UI.INCHIOSTRO, true))
+	var bc := UI.bottone("Consiglio", 17, "neutro")
+	bc.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	bc.tooltip_text = "Che cosa farebbe il computer al posto tuo"
+	bc.pressed.connect(func():
+		var l := UI.lungo("Consiglio: " + consiglio(), 350, 19, UI.VERDE_SCURO if lato_req == "pl" else UI.ROSSO_SCURO, true)
+		b_dec.add_child(l)
+		b_dec.move_child(l, 1)
+		bc.disabled = true)
+	ht.add_child(bc)
 	if ctx == "dado":
 		_menu_azioni()
 		return
@@ -573,6 +584,35 @@ func _mostra_decisione() -> void:
 			else:
 				_rispondi(-1))
 		b_dec.add_child(b)
+
+
+## La scelta che farebbe l'IA, in parole.
+func consiglio() -> String:
+	if richiesta.is_empty():
+		return ""
+	var ia := IA.new()
+	var i := ia.scegli(m, lato_req, richiesta)
+	if richiesta.has("voci"):
+		return "torna indietro." if i < 0 else Forza.descrivi(Forza.decodifica(richiesta["voci"], i)) + "."
+	if i < 0:
+		return "torna indietro." if richiesta["ctx"] in ["muovi_a", "attacca"] else "fermati qui."
+	if richiesta["ctx"] == "dado":
+		var o: Dictionary = richiesta["opz"][i]
+		if o["k"] != "dado":
+			return {"anello": "usa un Anello Elfico per ottenere %s." % Dati.NOMI_DADO.get(ia.piano.get("anello", "p"), ""), "passa": "passa."}[o["k"]]
+		var a: Dictionary = ia.piano.get("a", {})
+		var t: String = a.get("t", "")
+		var via: Dictionary = ia.piano.get("via", {})
+		for x in [["muovi_da", "muovi_a", "da %s a %s"], ["attacca", "", "%s"], ["recluta", "", "a %s"]]:
+			if via.has(x[0]) and not via[x[0]].is_empty():
+				var p = via[x[0]][0]
+				var r: String = p if p is String else p.get("reg", "")
+				if x[1] != "":
+					t += " (%s)" % (x[2] % [Dati.nome(r), Dati.nome(via[x[1]][0])])
+				elif r != "":
+					t += " (%s)" % (x[2] % Dati.nome(r))
+		return "%s, con il dado %s." % [t, Dati.NOMI_DADO[o["dado"]]]
+	return richiesta["opz"][i]["t"] + "."
 
 
 func _bottone_opz(o: Dictionary, i: int, fitto := false) -> Button:

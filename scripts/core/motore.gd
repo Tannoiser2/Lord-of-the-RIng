@@ -660,7 +660,8 @@ func _fase_compagnia() -> void:
 			var perc := percorsi_compagnia(comp["passi"])
 			var rr: Array = perc.keys()
 			rr.sort()
-			if comp["passi"] > 0 or _citta_pl(comp["reg"]):
+			var serve: bool = comp["corr"] > 0 or not attiva.get(Dati.reg(comp["reg"])["naz"], true)
+			if comp["passi"] > 0 or (_citta_pl(comp["reg"]) and serve):
 				for r in rr:
 					o.append({"t": "Dichiara a " + Dati.nome(r), "reg": r})
 			if o.size() > 1:

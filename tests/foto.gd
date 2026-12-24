@@ -22,6 +22,15 @@ func _via():
 			mn.guida(int(A.get("s", "0")))
 			for i in 5: await process_frame
 			await scatto(u[1])
+		"tutorial":
+			mn.corrente._tutorial(); await create_timer(0.8).timeout
+			var t = mn.corrente.guida_t
+			for k in int(A.get("passi", "0")):
+				for i in 4: await process_frame
+				var bb = t._box.find_children("*", "Button", true, false); bb[0].pressed.emit()
+				for i in 4: await process_frame
+			await create_timer(float(A.get("att", "0.6"))).timeout
+			await scatto(u[1])
 		"gioco":
 			# fa giocare l'IA per N decisioni, poi lascia la scelta alla persona
 			var c := {"pl": A.get("pl", "persona"), "om": A.get("om", "ia"), "seme": int(A.get("seme", "5")), "ritmo": float(A.get("ritmo", "0")), "vista3d": A.get("3d", "") == "1", "opz": {"lome": A.get("lome", "") == "1", "wome": A.get("wome", "") == "1"}}

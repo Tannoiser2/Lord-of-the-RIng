@@ -68,7 +68,7 @@ func _ready() -> void:
 	# una luce in più solo per le miniature (livello 2), così la mappa non schiarisce troppo
 	var lume := DirectionalLight3D.new()
 	lume.rotation = Vector3(-0.6, 0.5, 0)
-	lume.light_energy = 0.65
+	lume.light_energy = 0.2
 	lume.light_specular = 0.2
 	lume.light_cull_mask = 2
 	sv.add_child(lume)
@@ -124,7 +124,7 @@ func intera() -> void:
 	yaw = 0.0
 	incl = 1.2
 	var asp := size.x / maxf(1.0, size.y)
-	dist = 39.0 if asp > 1.6 else 39.0 * 1.6 / asp
+	dist = 42.5 if asp > 1.6 else 42.5 * 1.6 / asp
 	perno.position = Vector3(6.4, 0, 3.0)
 	_camera()
 

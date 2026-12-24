@@ -85,7 +85,7 @@ func _aspetta(m: Motore, lato: String, req: Dictionary) -> int:
 			n = mio_n + 1
 			return int(a.get("v", 0))
 		var ora := Time.get_ticks_msec()
-		if ruolo == "host" and giri % 4 == 0:
+		if ruolo == "host" and giri % 10 == 5:
 			var st := await rete.seat(codice, POSTI[lato])
 			if not st.is_empty():
 				var s = st.get("seen", null)
@@ -98,7 +98,7 @@ func _aspetta(m: Motore, lato: String, req: Dictionary) -> int:
 					vista.rete_stato("L'altro giocatore non risponde: per ora gioca l'IA.")
 					return await _pubblica(lato, ia.scegli(m, lato, req))
 		giri += 1
-		await get_tree().create_timer(1.0).timeout
+		await get_tree().create_timer(0.35 if giri < 25 else 1.0).timeout
 	return ia.scegli(m, lato, req)
 
 
